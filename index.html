@@ -591,6 +591,99 @@ function refreshHud() {
   ballsEl.firstChild.textContent = '🏀 ' + G.shotsLeft;
   drawScoreboard();
 }
+/* ===== ÂM THANH SÂN ĐẤU — tổng hợp WebAudio, MỘT AudioContext duy nhất =====
+   Bản cũ có 2 context riêng: context của beep() được tạo ngoài thao tác bấm
+   nên bị trình duyệt treo vì chính sách autoplay → gần như câm; tiếng khán
+   giả lại quá nhỏ (0,045). Nay dùng chung một context, mở khóa ngay khi
+   người chơi bấm nút, và có đủ tiếng của một sân bóng rổ thật. */
+let _ac = null, _noiseBuf = null;
+function AC() {
+  try {
+    if (!_ac) _ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (_ac.state === 'suspended') _ac.resume();
+    return _ac;
+  } catch (e) { return null; }
+}
+function noiseBuf(C) {
+  if (_noiseBuf) return _noiseBuf;
+  const buf = C.createBuffer(1, C.sampleRate, C.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  _noiseBuf = buf; return buf;
+}
+const sfx = {
+  bounce(v) {   // bóng nảy sàn gỗ: tiếng "bụp" trầm, mạnh theo lực rơi
+    const C = AC(); if (!C) return;
+    const t = C.currentTime, g = Math.min(0.5, 0.10 + v * 0.045);
+    const o = C.createOscillator(), og = C.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(62, t + 0.10);
+    og.gain.setValueAtTime(g, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    o.connect(og).connect(C.destination); o.start(t); o.stop(t + 0.14);
+    const n = C.createBufferSource(); n.buffer = noiseBuf(C);
+    const nf = C.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 500;
+    const ng = C.createGain(); ng.gain.setValueAtTime(g * 0.5, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    n.connect(nf).connect(ng).connect(C.destination); n.start(t); n.stop(t + 0.06);
+  },
+  board(v) {   // bóng đập bảng kính: tiếng "bốp" đặc, trầm
+    const C = AC(); if (!C) return;
+    const t = C.currentTime, g = Math.min(0.4, 0.08 + v * 0.03);
+    const o = C.createOscillator(), og = C.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.09);
+    og.gain.setValueAtTime(g, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    o.connect(og).connect(C.destination); o.start(t); o.stop(t + 0.12);
+  },
+  clang(v) {   // bóng chạm vành thép: tiếng "keng" vang nhiều hài âm
+    const C = AC(); if (!C) return;
+    const t = C.currentTime, g = Math.min(0.30, 0.05 + v * 0.03);
+    for (const [f, k] of [[1180, 1], [1760, 0.6], [2510, 0.3]]) {
+      const o = C.createOscillator(), og = C.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      og.gain.setValueAtTime(g * k, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      o.connect(og).connect(C.destination); o.start(t); o.stop(t + 0.17);
+    }
+  },
+  swish() {   // bóng chui lưới: tiếng "xoẹt" — nhiễu quét dải tần đi xuống
+    const C = AC(); if (!C) return;
+    const t = C.currentTime;
+    const n = C.createBufferSource(); n.buffer = noiseBuf(C);
+    const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
+    bp.frequency.setValueAtTime(950, t); bp.frequency.exponentialRampToValueAtTime(320, t + 0.26);
+    const g = C.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+    n.connect(bp).connect(g).connect(C.destination); n.start(t); n.stop(t + 0.32);
+  },
+  buzzer() {   // còi hết lượt kiểu nhà thi đấu (2 hài âm răng cưa qua lọc trầm)
+    const C = AC(); if (!C) return;
+    const t = C.currentTime;
+    const g = C.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.20, t + 0.03); g.gain.setValueAtTime(0.20, t + 0.75);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    for (const f of [185, 233]) {
+      const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      o.connect(lp); o.start(t); o.stop(t + 1.0);
+    }
+    lp.connect(g).connect(C.destination);
+  },
+  whistle() {   // còi trọng tài mở màn: hai tiếng ngắn, rung 32 Hz
+    const C = AC(); if (!C) return;
+    const t0 = C.currentTime;
+    for (const dt of [0, 0.22]) {
+      const t = t0 + dt;
+      const n = C.createBufferSource(); n.buffer = noiseBuf(C);
+      const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2350; bp.Q.value = 9;
+      const g = C.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+      g.gain.setValueAtTime(0.16, t + 0.13); g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      const lfo = C.createOscillator(); lfo.frequency.value = 32;
+      const lg = C.createGain(); lg.gain.value = 0.07;
+      lfo.connect(lg).connect(g.gain); lfo.start(t); lfo.stop(t + 0.18);
+      n.connect(bp).connect(g).connect(C.destination); n.start(t); n.stop(t + 0.19);
+    }
+  }
+};
+
 /* Âm thanh khán giả: tiếng ồn nâu qua lọc thông thấp (rì rào cổ vũ),
    vào rổ thì dâng trào + mở dải tần — tổng hợp bằng WebAudio, không cần file. */
 const crowdAudio = {
@@ -598,7 +691,8 @@ const crowdAudio = {
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     try {
-      const C = new (window.AudioContext || window.webkitAudioContext)();
+      const C = AC();
+      if (!C) return;
       this.ctx = C;
       const len = 2 * C.sampleRate;
       const buf = C.createBuffer(1, len, C.sampleRate);
@@ -607,11 +701,11 @@ const crowdAudio = {
       for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
       const src = C.createBufferSource(); src.buffer = buf; src.loop = true;
       this.filter = C.createBiquadFilter(); this.filter.type = 'lowpass'; this.filter.frequency.value = 700;
-      this.gain = C.createGain(); this.gain.gain.value = 0.045;
+      this.gain = C.createGain(); this.gain.gain.value = 0.10;
       src.connect(this.filter); this.filter.connect(this.gain); this.gain.connect(C.destination);
       src.start();
       const lfo = C.createOscillator(); lfo.frequency.value = 0.13;
-      const lfoG = C.createGain(); lfoG.gain.value = 0.015;
+      const lfoG = C.createGain(); lfoG.gain.value = 0.03;
       lfo.connect(lfoG); lfoG.connect(this.gain.gain); lfo.start();
     } catch (e) { /* không âm thanh cũng không sao */ }
   },
@@ -620,9 +714,9 @@ const crowdAudio = {
     if (this.ctx.state === 'suspended') this.ctx.resume();
     const C = this.ctx, t = C.currentTime;
     this.gain.gain.cancelScheduledValues(t);
-    this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.05), t);
-    this.gain.gain.linearRampToValueAtTime(0.26, t + 0.18);
-    this.gain.gain.exponentialRampToValueAtTime(0.05, t + 2.4);
+    this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.10), t);
+    this.gain.gain.linearRampToValueAtTime(0.34, t + 0.18);
+    this.gain.gain.exponentialRampToValueAtTime(0.10, t + 2.4);
     this.filter.frequency.cancelScheduledValues(t);
     this.filter.frequency.setValueAtTime(this.filter.frequency.value, t);
     this.filter.frequency.linearRampToValueAtTime(1500, t + 0.3);
@@ -631,14 +725,14 @@ const crowdAudio = {
 };
 
 function beep(freq, dur, vol = 0.15) {
+  const C = AC(); if (!C) return;
   try {
-    beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = beep.ctx.createOscillator(), gn = beep.ctx.createGain();
+    const o = C.createOscillator(), gn = C.createGain();
     o.frequency.value = freq; o.type = 'sine';
-    gn.gain.setValueAtTime(vol, beep.ctx.currentTime);
-    gn.gain.exponentialRampToValueAtTime(0.001, beep.ctx.currentTime + dur);
-    o.connect(gn).connect(beep.ctx.destination);
-    o.start(); o.stop(beep.ctx.currentTime + dur);
+    gn.gain.setValueAtTime(vol, C.currentTime);
+    gn.gain.exponentialRampToValueAtTime(0.001, C.currentTime + dur);
+    o.connect(gn).connect(C.destination);
+    o.start(); o.stop(C.currentTime + dur);
   } catch (e) { /* không có âm thanh cũng không sao */ }
 }
 
@@ -652,6 +746,7 @@ function newBall() {
 }
 function endRound() {
   G.over = true; G.state = 'WAIT';
+  sfx.buzzer();   // còi hết lượt kiểu nhà thi đấu
   const fs = document.getElementById('finalScore');
   fs.style.display = 'block';
   fs.textContent = '🏁 Hết lượt! Bạn ghi được ' + G.score + ' điểm';
@@ -746,9 +841,9 @@ function collideBox(cx, cy, cz, hx, hy, hz, rest, fric, kind) {
   G.spin *= 0.85;
   const now = performance.now();
   if (kind === 'board' && now - lastBoardSnd > 90 && Math.abs(vn) > 0.7) {
-    lastBoardSnd = now; beep(125, 0.08, Math.min(0.18, 0.05 + Math.abs(vn) * 0.014)); // tiếng "bốp" trầm của bảng kính
+    lastBoardSnd = now; sfx.board(Math.abs(vn));   // tiếng "bốp" đặc của bảng kính
   } else if (kind === 'pole' && now - lastBoardSnd > 90 && Math.abs(vn) > 0.7) {
-    lastBoardSnd = now; beep(210, 0.05, 0.08);
+    lastBoardSnd = now; sfx.board(Math.abs(vn) * 0.5);
   }
 }
 
@@ -784,7 +879,7 @@ function collideRim() {
   netState.amp = Math.max(netState.amp, 0.3);
   const now = performance.now();
   if (now - lastRimSnd > 80 && Math.abs(vn) > 0.7) {
-    lastRimSnd = now; beep(1250, 0.05, 0.05); setTimeout(() => beep(1860, 0.03, 0.03), 12); // tiếng "keng" của vành thép
+    lastRimSnd = now; sfx.clang(Math.abs(vn));   // tiếng "keng" vang của vành thép
   }
 }
 
@@ -810,7 +905,7 @@ function stepBall(dt) {
         v.x *= CONFIG.FLOOR_FRICTION; v.z *= CONFIG.FLOOR_FRICTION;
         v.z -= (v.z - G.spin * BALL_R) * 0.10;
         G.spin *= 0.72;
-        if (Math.abs(v.y) > 1.2) beep(140, 0.06, 0.06);
+        if (Math.abs(v.y) > 1.2) sfx.bounce(Math.abs(v.y));   // tiếng "bụp" khi bóng nảy sàn
       }
       v.x -= v.x * Math.min(1, 1.4 * h); v.z -= v.z * Math.min(1, 1.4 * h);
       if (Math.abs(v.y) < 0.4) v.y = 0;
@@ -836,7 +931,7 @@ function stepBall(dt) {
       const dx = p.x - RIM.x, dz = p.z - RIM.z;
       if (Math.hypot(dx, dz) < RIM_R - 0.055) {
         G.scored = true; G.score += 2; refreshHud();
-        netState.amp = 1; crowd.energy = 1; crowdAudio.cheer();
+        netState.amp = 1; crowd.energy = 1; crowdAudio.cheer(); sfx.swish();
         v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
         p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
         showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
@@ -1115,6 +1210,7 @@ const overlay = document.getElementById('overlay');
 async function begin(mode) {
   G.mode = mode;
   crowdAudio.init();
+  sfx.whistle();   // còi trọng tài mở màn
   overlay.style.display = 'none';
   if (mode === 'cam') {
     showMsg('📷 Đang mở camera…', '', 0);
@@ -1126,7 +1222,8 @@ async function begin(mode) {
 }
 document.getElementById('btnStartCam').addEventListener('click', () => begin('cam'));
 document.getElementById('btnStartMouse').addEventListener('click', () => begin('mouse'));
-document.getElementById('btnRestart').addEventListener('click', () => { overlay.style.display = 'none'; if (G.mode === 'none') G.mode = 'mouse'; resetGame(); });
+document.getElementById('btnRestart').addEventListener('click', () => { crowdAudio.init(); overlay.style.display = 'none'; if (G.mode === 'none') G.mode = 'mouse'; resetGame(); });
+addEventListener('pointerdown', () => crowdAudio.init(), { once: true });   // mở khóa âm thanh ngay lần chạm đầu tiên
 document.getElementById('btnCam').addEventListener('click', async () => {
   crowdAudio.init();
   if (camRunning) { stopCamera(); G.mode = 'mouse'; }
