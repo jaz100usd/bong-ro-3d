@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Bóng Rổ Không Chạm 3D — MokoStar Studio</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0b1020; font-family:'Segoe UI', Arial, sans-serif; }
+  #scene { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  .hud { position:fixed; z-index:10; color:#fff; text-shadow:0 2px 8px rgba(0,0,0,.65); pointer-events:none; }
+  #scoreBox { top:14px; left:16px; font-size:clamp(20px,3.4vw,32px); font-weight:800; letter-spacing:.5px; }
+  #scoreBox small { display:block; font-size:clamp(12px,1.8vw,16px); font-weight:600; opacity:.85; }
+  #ballsBox { top:14px; right:16px; font-size:clamp(20px,3.4vw,32px); font-weight:800; text-align:right; }
+  #ballsBox small { display:block; font-size:clamp(12px,1.8vw,16px); font-weight:600; opacity:.85; }
+  #msg { top:12%; left:50%; transform:translateX(-50%); width:min(92vw,760px); text-align:center;
+         font-size:clamp(22px,4.2vw,40px); font-weight:800; line-height:1.25; transition:opacity .25s; }
+  #submsg { top:calc(12% + 3.2em); left:50%; transform:translateX(-50%); width:min(92vw,700px); text-align:center;
+         font-size:clamp(14px,2.4vw,21px); font-weight:600; opacity:.92; }
+
+  #camPreview { position:fixed; right:12px; bottom:12px; width:min(24vw,190px); aspect-ratio:4/3; object-fit:cover;
+    border-radius:14px; border:3px solid rgba(255,255,255,.75); transform:scaleX(-1); z-index:9; background:#111;
+    box-shadow:0 6px 24px rgba(0,0,0,.5); display:none; }
+
+  #btnRow { position:fixed; left:12px; bottom:12px; z-index:11; display:flex; gap:10px; }
+  .gbtn { pointer-events:auto; cursor:pointer; border:none; border-radius:999px; padding:12px 20px;
+    font-size:17px; font-weight:700; color:#10203a; background:linear-gradient(180deg,#ffd94d,#ffb52e);
+    box-shadow:0 4px 14px rgba(0,0,0,.45); }
+  .gbtn:active { transform:scale(.96); }
+  .gbtn.ghost { background:rgba(255,255,255,.16); color:#fff; border:2px solid rgba(255,255,255,.55); }
+
+  #overlay { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 35%, rgba(30,50,110,.88), rgba(5,8,20,.96)); color:#fff; text-align:center; padding:20px; }
+  #overlay .card { max-width:680px; }
+  #overlay h1 { font-size:clamp(30px,6vw,54px); font-weight:900; letter-spacing:1px; margin-bottom:6px;
+    background:linear-gradient(180deg,#ffe259,#ffa751); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #overlay h2 { font-size:clamp(15px,2.6vw,20px); font-weight:600; opacity:.9; margin-bottom:18px; }
+  #overlay .howto { text-align:left; margin:0 auto 22px; max-width:520px; font-size:clamp(15px,2.6vw,19px); line-height:1.65; }
+  #overlay .big { font-size:clamp(18px,3vw,23px); padding:16px 30px; margin:6px; }
+  #overlay .note { margin-top:16px; font-size:14px; opacity:.75; line-height:1.5; }
+  #finalScore { font-size:clamp(22px,4vw,34px); font-weight:800; margin-bottom:10px; display:none; }
+
+  #debug { position:fixed; left:12px; top:110px; z-index:12; color:#9fe870; background:rgba(0,0,0,.55);
+    font:13px/1.5 monospace; padding:8px 10px; border-radius:8px; display:none; white-space:pre; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div class="hud" id="scoreBox">ĐIỂM: 0<small>Mỗi rổ = 2 điểm</small></div>
+<div class="hud" id="ballsBox">🏀 10<small>số bóng còn lại</small></div>
+<div class="hud" id="msg"></div>
+<div class="hud" id="submsg"></div>
+<video id="camPreview" playsinline muted></video>
+<div id="btnRow">
+  <button class="gbtn ghost" id="btnCam">📷 Bật camera</button>
+  <button class="gbtn ghost" id="btnRestart">🔄 Chơi lại</button>
+</div>
+<div id="debug"></div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>🏀 BÓNG RỔ KHÔNG CHẠM 3D</h1>
+    <h2>Sân đấu ảo — ném bóng bằng chính đôi tay của bạn, không cần chạm màn hình</h2>
+    <div id="finalScore"></div>
+    <div class="howto">
+      🖐️ <b>Chụm hai bàn tay</b> ngửa lên, ôm lấy quả bóng để CẦM bóng.<br>
+      🎯 Giữ chắc rồi <b>hất mạnh hai tay lên</b> về phía rổ để NÉM.<br>
+      🏀 Bóng lọt rổ từ trên xuống = <b>2 điểm</b>. Mỗi lượt có <b>10 quả</b>.<br>
+      💡 Ngồi cách camera 0,5–1 m, đủ sáng, giơ tay trong khung hình.
+    </div>
+    <button class="gbtn big" id="btnStartCam">📷 Bắt đầu — Dùng camera</button>
+    <button class="gbtn big ghost" id="btnStartMouse">🖱️ Chơi bằng chuột</button>
+    <div class="note">Chế độ camera: hình ảnh chỉ xử lý ngay trên máy của bạn để nhận diện bàn tay, không gửi đi đâu.<br>MokoStar Studio — Lớp học không chạm KV1</div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* =====================================================================
+   BÓNG RỔ KHÔNG CHẠM 3D — sân 3D góc nhìn thứ nhất, 2 bàn tay ảo
+   Ngưỡng cầm/ném kế thừa bản hiệu chỉnh (CONFIG) — chỉnh tại đây.
+   ===================================================================== */
+const CONFIG = {
+  SHOTS: 10,
+  HOLD_DIST: 0.20,        // khoảng cách 2 tâm tay (m) để coi là đang chụm
+  HOLD_STABLE_MS: 300,    // chụm ổn định bấy nhiêu ms thì CẦM
+  REQUIRE_PALM_UP: true,  // yêu cầu lòng bàn tay ngửa khi cầm
+  PALM_UP_MIN: 0.30,      // ngưỡng "ngửa" của lòng bàn tay (0..1)
+  PALM_UP_SIGN: 1,        // đổi -1 nếu ngửa mà không nhận
+  RELEASE_SPEED: 2.8,     // vận tốc tay tối thiểu (m/s) để NÉM
+  SEP_MULT: 1.7,          // tách tay quá HOLD_DIST*hệ số này = buông
+  THROW_SCALE: 2.0,       // vận tốc bóng = vận tốc tay * hệ số
+  MAX_BALL_SPEED: 16,
+  AIM_ASSIST: 0.16,       // tỉ lệ bẻ hướng về tâm rổ khi ném
+  GRAVITY: 9.8,
+  RESTITUTION: 0.75,      // nảy sàn
+  BOARD_RESTITUTION: 0.6,
+  RIM_RESTITUTION: 0.45,
+  FLOOR_FRICTION: 0.9,
+  HAND_X_SCALE: 3.4,      // mét cho toàn bề ngang khung hình camera
+  HAND_Y_RANGE: 2.7,      // mét cho toàn bề dọc khung hình camera
+  HAND_Y_BASE: 0.35,      // độ cao đáy vùng tay
+  HAND_Z_BASE: 1.55,      // mặt phẳng ném trung tính (z của tay)
+  HAND_Z_GAIN: 5.0,       // độ nhạy chiều sâu theo cỡ lòng bàn tay
+  RESET_DELAY: 1.1        // giây chờ trước khi có bóng mới
+};
+
+/* ----- Hằng số sân (mét, đúng tỉ lệ thật) ----- */
+const BALL_R = 0.12;
+const RIM_Y = 3.05;                 // chiều cao vành rổ thật
+const RIM_R = 0.2286;               // bán kính vành (đường kính 45,7 cm)
+const BOARD_W = 1.83, BOARD_H = 1.07, BOARD_Y = 3.45, BOARD_Z = -3.60; // mặt bảng
+const RIM = new THREE.Vector3(0, RIM_Y, BOARD_Z + 0.381);              // tâm vành
+const SPAWN = new THREE.Vector3(0, 1.30, 1.55);                        // bóng chờ trước mặt
+const CAM_POS = new THREE.Vector3(0, 1.66, 3.55);
+
+/* ============================ RENDERER / SCENE ============================ */
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1526);
+scene.fog = new THREE.Fog(0x0d1526, 16, 34);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.05, 80);
+camera.position.copy(CAM_POS);
+camera.lookAt(0, 2.35, BOARD_Z);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* Ánh sáng: 1 nắng chính có bóng + bổ trợ */
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(4.5, 8.5, 3.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -8; sun.shadow.camera.right = 8;
+sun.shadow.camera.top = 9;  sun.shadow.camera.bottom = -6;
+sun.shadow.camera.far = 30; sun.shadow.bias = -0.0004;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x33241a, 0.85));
+const glow = new THREE.PointLight(0xffd9a0, 25, 18, 1.8);
+glow.position.set(0, 5.2, -1.5);
+scene.add(glow);
+
+/* ============================ SÀN SÂN BÓNG (vẽ bằng canvas) ============================ */
+function courtTexture() {
+  const W = 1024, H = 1400, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  // Sàn gỗ: các thanh ngang với tông màu xen kẽ
+  const rows = 28;
+  for (let i = 0; i < rows; i++) {
+    const y = i * H / rows;
+    const base = 168 + Math.floor(Math.random()*36) - 18;
+    g.fillStyle = `rgb(${base+28},${Math.floor(base*0.72)},${Math.floor(base*0.42)})`;
+    g.fillRect(0, y, W, H/rows + 1);
+    // vân gỗ
+    g.strokeStyle = 'rgba(90,50,20,0.16)'; g.lineWidth = 1;
+    for (let k = 0; k < 5; k++) {
+      g.beginPath();
+      const yy = y + Math.random()*H/rows;
+      g.moveTo(0, yy); g.bezierCurveTo(W*0.3, yy+3, W*0.6, yy-3, W, yy+2); g.stroke();
+    }
+    // mối nối thanh
+    g.fillStyle = 'rgba(70,40,15,0.55)';
+    g.fillRect(Math.random()*W, y, 3, H/rows);
+    g.fillRect(0, y, W, 2);
+  }
+  // bóng sáng giữa sân
+  const rg = g.createRadialGradient(W/2, H*0.42, 60, W/2, H*0.42, W*0.85);
+  rg.addColorStop(0, 'rgba(255,240,200,0.20)'); rg.addColorStop(1, 'rgba(0,0,0,0.16)');
+  g.fillStyle = rg; g.fillRect(0, 0, W, H);
+
+  // Ánh xạ mét -> pixel: sân rộng 11 m (x: -5.5..5.5), dài 15 m (z: -8..7)
+  const mx = x => (x + 5.5) / 11 * W;
+  const mz = z => (z + 8) / 15 * H;
+  const sx = m => m / 11 * W, sz = m => m / 15 * H;
+  g.strokeStyle = '#ffffff'; g.lineWidth = 5;
+  g.strokeRect(mx(-5.1), mz(-7.6), sx(10.2), sz(14.2));                    // biên sân
+  // Khu vực sơn (paint) dưới rổ — xanh đội nhà
+  g.fillStyle = 'rgba(24,80,180,0.55)';
+  g.fillRect(mx(-2.45), mz(-4.75), sx(4.9), sz(4.55));
+  g.strokeRect(mx(-2.45), mz(-4.75), sx(4.9), sz(4.55));
+  g.beginPath(); g.arc(mx(0), mz(-0.2), sx(1.8), 0, Math.PI*2); g.stroke(); // vòng ném phạt
+  // Vạch 3 điểm: cung bán kính 6,75 m quanh điểm chiếu của vành (0, -3.22)
+  g.beginPath(); g.arc(mx(0), mz(RIM.z), sx(6.75), Math.PI*0.14, Math.PI*0.86, false); g.stroke();
+  g.beginPath(); g.moveTo(mx(-4.9), mz(-7.6)); g.lineTo(mx(-4.9), mz(-1.15)); g.stroke();
+  g.beginPath(); g.moveTo(mx( 4.9), mz(-7.6)); g.lineTo(mx( 4.9), mz(-1.15)); g.stroke();
+  // Vòng tròn giữa sân (sau lưng người chơi)
+  g.beginPath(); g.arc(mx(0), mz(4.6), sx(1.8), 0, Math.PI*2); g.stroke();
+  // Chữ trên sân
+  g.fillStyle = 'rgba(255,255,255,0.30)';
+  g.font = '900 64px Arial'; g.textAlign = 'center';
+  g.fillText('MOKO ARENA', mx(0), mz(2.2));
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(11, 15),
+  new THREE.MeshStandardMaterial({ map: courtTexture(), roughness: 0.38, metalness: 0.05, envMapIntensity: 0.7 })
+);
+floor.rotation.x = -Math.PI/2;
+floor.position.set(0, 0, -0.5);
+floor.receiveShadow = true;
+scene.add(floor);
+
+/* ============================ KHÁN ĐÀI + ĐÈN + BẢNG ĐIỂM ============================ */
+function crowdTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#131c33'; g.fillRect(0, 0, 512, 128);
+  const cols = ['#d9c8a9','#a33','#3a6bc5','#ddd','#48755a','#c9a227','#7a4a8c','#bbb','#845'];
+  for (let i = 0; i < 1500; i++) {
+    g.fillStyle = cols[(Math.random()*cols.length)|0];
+    g.globalAlpha = 0.25 + Math.random()*0.6;
+    g.beginPath(); g.arc(Math.random()*512, Math.random()*128, 2 + Math.random()*2.4, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping; t.repeat.x = 6;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+{
+  const standMat = new THREE.MeshStandardMaterial({ map: crowdTexture(), roughness: 1 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a2440, roughness: 1 });
+  function stand(w, h, d, x, y, z, ry) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), standMat);
+    m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d + 0.4), darkMat);
+    base.position.set(x, 0.25, z); base.rotation.y = ry; scene.add(base);
+  }
+  stand(17, 3.4, 1.2, 0, 2.4, -9.6, 0);            // sau lưng bảng rổ
+  stand(17, 3.4, 1.2, 0, 2.4, 9.2, 0);             // sau lưng người chơi
+  stand(1.2, 3.4, 20, -8.6, 2.4, 0, 0);            // hai bên
+  stand(1.2, 3.4, 20, 8.6, 2.4, 0, 0);
+  // Cụm đèn pha (phát sáng) ở 4 góc cao
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cc, emissiveIntensity: 2.2 });
+  [[-7.5, -8.5], [7.5, -8.5], [-7.5, 8], [7.5, 8]].forEach(([x, z]) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 7.4), darkMat);
+    pole.position.set(x, 3.7, z); scene.add(pole);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.18), lampMat);
+    lamp.position.set(x, 7.5, z); lamp.lookAt(0, 1, -1); scene.add(lamp);
+  });
+}
+/* Bảng điểm điện tử treo trên cao sau rổ */
+const boardCanvas = document.createElement('canvas');
+boardCanvas.width = 1024; boardCanvas.height = 320;
+const boardTex = new THREE.CanvasTexture(boardCanvas);
+boardTex.colorSpace = THREE.SRGBColorSpace;
+function drawScoreboard() {
+  const g = boardCanvas.getContext('2d');
+  g.fillStyle = '#050a18'; g.fillRect(0, 0, 1024, 320);
+  g.strokeStyle = '#ffb52e'; g.lineWidth = 8; g.strokeRect(10, 10, 1004, 300);
+  g.textAlign = 'center';
+  g.fillStyle = '#ffd94d'; g.font = '900 92px Arial';
+  g.fillText('MOKO ARENA', 512, 108);
+  g.fillStyle = '#ffffff'; g.font = '800 84px Arial';
+  g.fillText('ĐIỂM  ' + G.score, 300, 238);
+  g.fillStyle = '#7fd4ff'; g.font = '800 84px Arial';
+  g.fillText('BÓNG  ' + G.shotsLeft, 740, 238);
+  boardTex.needsUpdate = true;
+}
+{
+  const sb = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.6, 1.44),
+    new THREE.MeshBasicMaterial({ map: boardTex })
+  );
+  sb.position.set(0, 5.6, -6.4); scene.add(sb);
+  const sbBack = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.6, 0.18),
+    new THREE.MeshStandardMaterial({ color: 0x141c30, roughness: 0.8 }));
+  sbBack.position.set(0, 5.6, -6.52); scene.add(sbBack);
+}
+
+/* ============================ BẢNG RỔ + VÀNH + LƯỚI ============================ */
+const boardGroup = new THREE.Group(); scene.add(boardGroup);
+{
+  // Cột + tay đỡ
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x24457e, roughness: 0.5, metalness: 0.4 });
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.9, 0.28), poleMat);
+  pole.position.set(0, 1.95, BOARD_Z - 0.75); pole.castShadow = true; boardGroup.add(pole);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x14418f, roughness: 0.9 }));
+  pad.position.set(0, 0.75, BOARD_Z - 0.75); boardGroup.add(pad);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.8), poleMat);
+  arm.position.set(0, 3.78, BOARD_Z - 0.38); boardGroup.add(arm);
+  // Mặt kính
+  const glass = new THREE.Mesh(
+    new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.05),
+    new THREE.MeshPhysicalMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.30,
+      roughness: 0.06, metalness: 0, envMapIntensity: 1.4 })
+  );
+  glass.position.set(0, BOARD_Y, BOARD_Z); glass.castShadow = true; boardGroup.add(glass);
+  // Khung trắng + ô vuông đích đỏ
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+  const mkBar = (w, h, x, y) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), frameMat);
+    b.position.set(x, y, BOARD_Z + 0.005); boardGroup.add(b);
+  };
+  mkBar(BOARD_W, 0.06, 0, BOARD_Y + BOARD_H/2 - 0.03);
+  mkBar(BOARD_W, 0.06, 0, BOARD_Y - BOARD_H/2 + 0.03);
+  mkBar(0.06, BOARD_H, -BOARD_W/2 + 0.03, BOARD_Y);
+  mkBar(0.06, BOARD_H,  BOARD_W/2 - 0.03, BOARD_Y);
+  const sqMat = new THREE.MeshStandardMaterial({ color: 0xff5a2e, roughness: 0.4 });
+  const mkSq = (w, h, x, y) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.062), sqMat);
+    b.position.set(x, y, BOARD_Z + 0.006); boardGroup.add(b);
+  };
+  mkSq(0.59, 0.045, 0, RIM_Y + 0.42); mkSq(0.59, 0.045, 0, RIM_Y + 0.03);
+  mkSq(0.045, 0.43, -0.272, RIM_Y + 0.225); mkSq(0.045, 0.43, 0.272, RIM_Y + 0.225);
+  // Vành rổ
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(RIM_R, 0.02, 12, 36),
+    new THREE.MeshStandardMaterial({ color: 0xe8490f, roughness: 0.35, metalness: 0.65 })
+  );
+  rim.rotation.x = Math.PI/2;
+  rim.position.copy(RIM); rim.castShadow = true; boardGroup.add(rim);
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.16), rim.material);
+  mount.position.set(0, RIM_Y - 0.02, BOARD_Z + 0.1); boardGroup.add(mount);
+}
+/* Lưới: 12 sợi, 3 tầng — cập nhật hình học khi rung */
+const NET_TOP = RIM_Y - 0.02, NET_BOT = RIM_Y - 0.40, NET_COLS = 12;
+const netGeo = new THREE.BufferGeometry();
+const netBase = [];
+{
+  const pos = [];
+  for (let i = 0; i < NET_COLS; i++) {
+    const a1 = i / NET_COLS * Math.PI * 2, a2 = (i + 0.5) / NET_COLS * Math.PI * 2, a3 = (i + 1) / NET_COLS * Math.PI * 2;
+    const p = (a, r, y) => [RIM.x + Math.cos(a)*r, y, RIM.z + Math.sin(a)*r];
+    const A = p(a1, RIM_R - 0.01, NET_TOP), B = p(a2, RIM_R * 0.78, (NET_TOP + NET_BOT)/2), C = p(a3, RIM_R - 0.01, NET_TOP);
+    const D = p(a2, RIM_R * 0.62, NET_BOT), E = p(a1 + 0.0, RIM_R * 0.62, NET_BOT + 0.02);
+    pos.push(...A, ...B, ...B, ...D, ...B, ...C, ...B, ...E);
+  }
+  netBase.push(...pos);
+  netGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+}
+const net = new THREE.LineSegments(netGeo,
+  new THREE.LineBasicMaterial({ color: 0xf4f6f8, transparent: true, opacity: 0.95 }));
+net.frustumCulled = false;
+scene.add(net);
+const netState = { amp: 0, t: 0 };
+function updateNet(dt) {
+  netState.t += dt;
+  netState.amp = Math.max(0, netState.amp - dt * 1.4);
+  const p = netGeo.attributes.position.array, A = netState.amp, T = netState.t;
+  for (let i = 0; i < p.length; i += 3) {
+    const bx = netBase[i], by = netBase[i+1], bz = netBase[i+2];
+    const depth = (NET_TOP - by) / (NET_TOP - NET_BOT);      // 0 ở miệng, 1 ở đáy
+    const sway = A * depth;
+    p[i]   = bx + Math.sin(T * 26 + by * 9) * 0.05 * sway + 0.02 * sway;
+    p[i+1] = by - 0.05 * sway * Math.abs(Math.sin(T * 20));
+    p[i+2] = bz + Math.cos(T * 22 + by * 7) * 0.05 * sway + 0.10 * sway;
+  }
+  netGeo.attributes.position.needsUpdate = true;
+}
+
+/* ============================ QUẢ BÓNG ============================ */
+function ballTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e8730c'; g.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 2600; i++) {   // hạt da bóng
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)';
+    g.fillRect(Math.random()*512, Math.random()*256, 2, 2);
+  }
+  g.strokeStyle = '#1c1008'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(0, 128); g.lineTo(512, 128); g.stroke();
+  g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.stroke();
+  g.beginPath(); g.moveTo(384, 0); g.lineTo(384, 256); g.stroke();
+  g.beginPath(); g.ellipse(0, 128, 90, 150, 0, 0, Math.PI*2); g.stroke();
+  g.beginPath(); g.ellipse(512, 128, 90, 150, 0, 0, Math.PI*2); g.stroke();
+  g.beginPath(); g.ellipse(256, 128, 90, 150, 0, 0, Math.PI*2); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(BALL_R, 36, 26),
+  new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.82, bumpMap: null })
+);
+ball.castShadow = true;
+ball.position.copy(SPAWN);
+scene.add(ball);
+
+/* ============================ HAI BÀN TAY ẢO ============================
+   Dựng từ 21 điểm mốc MediaPipe: khớp = hình cầu, đốt = hình trụ nối,
+   lòng bàn tay = hộp dẹt định hướng theo 3 điểm gốc, cổ tay có ống tay
+   áo đấu màu xanh — trông như tay vận động viên vươn vào khung hình. */
+const HAND_LINKS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xe8ac7e, roughness: 0.62 });
+const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x14418f, roughness: 0.85 });
+const sleeveTrimMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, roughness: 0.7 });
+const jointGeo = new THREE.SphereGeometry(0.016, 10, 8);
+const segGeo = new THREE.CylinderGeometry(0.0135, 0.0155, 1, 8);
+segGeo.translate(0, 0.5, 0);   // neo ở đầu dưới, scale.y = chiều dài
+
+function buildHand() {
+  const grp = new THREE.Group();
+  const joints = [], segs = [];
+  for (let i = 0; i < 21; i++) {
+    const j = new THREE.Mesh(jointGeo, skinMat);
+    j.castShadow = true; grp.add(j); joints.push(j);
+  }
+  for (let i = 0; i < HAND_LINKS.length; i++) {
+    const s = new THREE.Mesh(segGeo, skinMat);
+    s.castShadow = true; grp.add(s); segs.push(s);
+  }
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.028, 0.098), skinMat);
+  palm.castShadow = true; grp.add(palm);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.052, 0.17, 12), sleeveMat);
+  cuff.castShadow = true; grp.add(cuff);
+  const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.03, 12), sleeveTrimMat);
+  grp.add(trim);
+  grp.visible = false;
+  scene.add(grp);
+  return { grp, joints, segs, palm, cuff, trim,
+           pts: Array.from({length: 21}, () => new THREE.Vector3()),
+           smooth: Array.from({length: 21}, () => new THREE.Vector3()),
+           seen: false, palmUp: 0, center: new THREE.Vector3() };
+}
+const hands3d = [buildHand(), buildHand()];
+const UP = new THREE.Vector3(0, 1, 0);
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _m4 = new THREE.Matrix4();
+
+function poseHand(H) {
+  const P = H.smooth;
+  for (let i = 0; i < 21; i++) H.joints[i].position.copy(P[i]);
+  for (let i = 0; i < HAND_LINKS.length; i++) {
+    const [a, b] = HAND_LINKS[i], s = H.segs[i];
+    s.position.copy(P[a]);
+    _v1.subVectors(P[b], P[a]);
+    const len = Math.max(_v1.length(), 0.001);
+    s.quaternion.setFromUnitVectors(UP, _v1.normalize());
+    s.scale.set(1, len, 1);
+  }
+  // Lòng bàn tay: tâm + định hướng từ gốc ngón trỏ / út / cổ tay
+  H.center.copy(P[0]).add(P[5]).add(P[9]).add(P[17]).multiplyScalar(0.25);
+  H.palm.position.copy(H.center);
+  _v1.subVectors(P[17], P[5]).normalize();                 // trục ngang lòng tay
+  _v2.subVectors(P[9], P[0]).normalize();                  // trục dọc lòng tay
+  _v3.crossVectors(_v1, _v2).normalize();
+  _v2.crossVectors(_v3, _v1).normalize();
+  _m4.makeBasis(_v1, _v3, _v2);
+  H.palm.quaternion.setFromRotationMatrix(_m4);
+  // Độ ngửa: pháp tuyến lòng tay hướng lên bao nhiêu (đã lật về phía camera)
+  const n = _v3.clone();
+  if (n.z < 0) n.negate();
+  H.palmUp = n.y * CONFIG.PALM_UP_SIGN;
+  // Ống tay áo: kéo dài từ cổ tay ngược hướng ngón giữa
+  _v1.subVectors(P[0], P[9]).normalize();
+  H.cuff.position.copy(P[0]).addScaledVector(_v1, 0.10);
+  H.cuff.quaternion.setFromUnitVectors(UP, _v1);
+  H.trim.position.copy(P[0]).addScaledVector(_v1, 0.035);
+  H.trim.quaternion.copy(H.cuff.quaternion);
+}
+
+/* Ánh xạ điểm mốc ảnh -> thế giới 3D (gương soi: tay phải của bạn ở bên phải màn hình) */
+function lmToWorld(lm, out) {
+  const palmSize = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
+  const z = THREE.MathUtils.clamp(
+    CONFIG.HAND_Z_BASE - (palmSize - 0.17) * CONFIG.HAND_Z_GAIN, 0.1, 3.1);
+  for (let i = 0; i < 21; i++) {
+    out[i].set(
+      (0.5 - lm[i].x) * CONFIG.HAND_X_SCALE,
+      CONFIG.HAND_Y_BASE + (1 - lm[i].y) * CONFIG.HAND_Y_RANGE,
+      z + (lm[i].z || 0) * -1.6
+    );
+  }
+}
+
+/* ============================ TRẠNG THÁI GAME ============================ */
+const G = {
+  state: 'IDLE',            // IDLE | HOLD | FLY | WAIT
+  score: 0, shotsLeft: CONFIG.SHOTS,
+  vel: new THREE.Vector3(),
+  holdSince: 0, waitT: 0, flightT: 0, stillT: 0,
+  hist: [],                 // lịch sử điểm giữa 2 tay {p, t}
+  prevAbove: false, scored: false,
+  mode: 'none',             // none | cam | mouse
+  over: false
+};
+const msgEl = document.getElementById('msg');
+const subEl = document.getElementById('submsg');
+const scoreEl = document.getElementById('scoreBox');
+const ballsEl = document.getElementById('ballsBox');
+let msgTimer = 0;
+function showMsg(t, sub = '', hold = 0) {
+  msgEl.textContent = t; subEl.textContent = sub;
+  msgEl.style.opacity = t ? 1 : 0; subEl.style.opacity = sub ? 0.92 : 0;
+  msgTimer = hold;
+}
+function refreshHud() {
+  scoreEl.firstChild.textContent = 'ĐIỂM: ' + G.score;
+  ballsEl.firstChild.textContent = '🏀 ' + G.shotsLeft;
+  drawScoreboard();
+}
+function beep(freq, dur, vol = 0.15) {
+  try {
+    beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = beep.ctx.createOscillator(), gn = beep.ctx.createGain();
+    o.frequency.value = freq; o.type = 'sine';
+    gn.gain.setValueAtTime(vol, beep.ctx.currentTime);
+    gn.gain.exponentialRampToValueAtTime(0.001, beep.ctx.currentTime + dur);
+    o.connect(gn).connect(beep.ctx.destination);
+    o.start(); o.stop(beep.ctx.currentTime + dur);
+  } catch (e) { /* không có âm thanh cũng không sao */ }
+}
+
+function newBall() {
+  ball.position.copy(SPAWN);
+  G.vel.set(0, 0, 0);
+  G.state = 'IDLE'; G.scored = false; G.flightT = 0; G.stillT = 0;
+  G.prevAbove = ball.position.y > RIM_Y;
+  if (G.shotsLeft <= 0) { endRound(); return; }
+  showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Ngửa lòng bàn tay lên, giữ yên một nhịp…', 0);
+}
+function endRound() {
+  G.over = true; G.state = 'WAIT';
+  const fs = document.getElementById('finalScore');
+  fs.style.display = 'block';
+  fs.textContent = '🏁 Hết lượt! Bạn ghi được ' + G.score + ' điểm';
+  document.getElementById('overlay').style.display = 'flex';
+  document.querySelector('#overlay h2').textContent = 'Chơi lại một lượt 10 quả nữa nhé?';
+}
+function resetGame() {
+  G.score = 0; G.shotsLeft = CONFIG.SHOTS; G.over = false; G.hist = [];
+  document.getElementById('finalScore').style.display = 'none';
+  refreshHud(); newBall();
+}
+
+/* Vận tốc điểm giữa hai tay trong cửa sổ ~90 ms gần nhất */
+function handVelocity() {
+  const H = G.hist;
+  if (H.length < 2) return new THREE.Vector3();
+  const last = H[H.length - 1];
+  let ref = H[0];
+  for (let i = H.length - 2; i >= 0; i--) { ref = H[i]; if (last.t - H[i].t >= 0.09) break; }
+  const dt = Math.max((last.t - ref.t) / 1000, 0.016);
+  return last.p.clone().sub(ref.p).divideScalar(dt);
+}
+
+function throwBall(v) {
+  G.vel.copy(v);
+  if (G.vel.length() > CONFIG.MAX_BALL_SPEED) G.vel.setLength(CONFIG.MAX_BALL_SPEED);
+  // Hỗ trợ ngắm nhẹ về tâm rổ
+  _v1.copy(RIM).sub(ball.position).normalize();
+  G.vel.lerp(_v1.multiplyScalar(G.vel.length()), CONFIG.AIM_ASSIST);
+  G.state = 'FLY'; G.flightT = 0; G.scored = false;
+  G.prevAbove = ball.position.y > RIM_Y;
+  G.shotsLeft--; refreshHud();
+  showMsg('🚀 ĐÃ NÉM!', '', 0.7);
+  beep(520, 0.08, 0.08);
+}
+
+/* ============================ VẬT LÝ BÓNG ============================ */
+const RIM_POINTS = [];
+for (let i = 0; i < 14; i++) {
+  const a = i / 14 * Math.PI * 2;
+  RIM_POINTS.push(new THREE.Vector3(RIM.x + Math.cos(a)*RIM_R, RIM_Y, RIM.z + Math.sin(a)*RIM_R));
+}
+function stepBall(dt) {
+  if (G.state !== 'FLY') return;
+  G.flightT += dt;
+  const p = ball.position, v = G.vel;
+  v.y -= CONFIG.GRAVITY * dt;
+  p.addScaledVector(v, dt);
+  // Sàn
+  if (p.y < BALL_R) {
+    p.y = BALL_R;
+    if (v.y < 0) { v.y = -v.y * CONFIG.RESTITUTION; v.x *= CONFIG.FLOOR_FRICTION; v.z *= CONFIG.FLOOR_FRICTION; if (Math.abs(v.y) > 1.2) beep(140, 0.06, 0.06); }
+    v.x -= v.x * Math.min(1, 1.4 * dt); v.z -= v.z * Math.min(1, 1.4 * dt);
+    if (Math.abs(v.y) < 0.4) v.y = 0;
+  }
+  // Mặt bảng (hộp kính): chỉ mặt trước
+  if (Math.abs(p.x) < BOARD_W/2 + BALL_R && p.y > BOARD_Y - BOARD_H/2 - BALL_R && p.y < BOARD_Y + BOARD_H/2 + BALL_R) {
+    const face = BOARD_Z + 0.025 + BALL_R;
+    if (p.z > BOARD_Z - 0.2 && p.z < face && v.z < 0) { p.z = face; v.z = -v.z * CONFIG.BOARD_RESTITUTION; beep(300, 0.05, 0.07); }
+  }
+  // Vành: 14 điểm cầu quanh vành
+  for (const rp of RIM_POINTS) {
+    _v1.subVectors(p, rp);
+    const d = _v1.length(), min = BALL_R + 0.02;
+    if (d > 0.0001 && d < min) {
+      _v1.normalize();
+      p.copy(rp).addScaledVector(_v1, min);
+      const vn = v.dot(_v1);
+      if (vn < 0) { v.addScaledVector(_v1, -vn * (1 + CONFIG.RIM_RESTITUTION)); beep(700, 0.04, 0.05); }
+    }
+  }
+  // Cột đỡ (gần đúng bằng hộp)
+  if (Math.abs(p.x) < 0.3 && p.y < 3.9 && Math.abs(p.z - (BOARD_Z - 0.75)) < 0.3 + BALL_R && v.z < 0) {
+    p.z = BOARD_Z - 0.75 + 0.3 + BALL_R; v.z = -v.z * 0.5;
+  }
+  // GHI ĐIỂM: bóng đi qua mặt phẳng vành từ trên xuống, gần tâm
+  const above = p.y > RIM_Y;
+  if (G.prevAbove && !above && v.y < 0 && !G.scored) {
+    const dx = p.x - RIM.x, dz = p.z - RIM.z;
+    if (Math.hypot(dx, dz) < RIM_R - 0.055) {
+      G.scored = true; G.score += 2; refreshHud();
+      netState.amp = 1;
+      v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
+      p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
+      showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
+      beep(880, 0.15, 0.14); setTimeout(() => beep(1174, 0.22, 0.12), 110);
+    }
+  }
+  G.prevAbove = above;
+  // Kết thúc lượt bay: bóng chậm hẳn hoặc quá lâu / bay xa
+  const slow = v.lengthSq() < 0.09 && p.y <= BALL_R + 0.01;
+  if (slow) G.stillT += dt; else G.stillT = 0;
+  if (G.stillT > 0.7 || G.flightT > 5 || p.z < -12 || p.z > 12 || Math.abs(p.x) > 12) {
+    G.state = 'WAIT'; G.waitT = 0;
+    if (!G.scored && G.flightT > 0.5) showMsg('😅 Trượt rồi!', 'Cầm chắc hơn, hất tay dứt khoát về phía rổ nhé.', 1.4);
+  }
+}
+
+/* ============================ CAMERA + MEDIAPIPE HANDS ============================ */
+const videoEl = document.getElementById('camPreview');
+let mpHands = null, camStream = null, camRunning = false;
+hands3d.forEach(H => H.lastSeen = 0);
+
+function onHandResults(res) {
+  const now = performance.now();
+  const list = res.multiHandLandmarks || [];
+  for (let i = 0; i < 2; i++) {
+    const H = hands3d[i];
+    if (i < list.length) {
+      lmToWorld(list[i], H.pts);
+      for (let k = 0; k < 21; k++) {
+        if (!H.seen) H.smooth[k].copy(H.pts[k]);
+        else H.smooth[k].lerp(H.pts[k], 0.55);
+      }
+      H.seen = true; H.lastSeen = now;
+      H.grp.visible = true;
+      poseHand(H);
+    }
+  }
+}
+async function startCamera() {
+  try {
+    if (!mpHands) {
+      mpHands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/' + f });
+      mpHands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+      mpHands.onResults(onHandResults);
+    }
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+    videoEl.srcObject = camStream;
+    videoEl.style.display = 'block';
+    await videoEl.play();
+    camRunning = true;
+    document.getElementById('btnCam').textContent = '📷 Tắt camera';
+    (async function pump() {
+      if (!camRunning) return;
+      if (videoEl.readyState >= 2) { try { await mpHands.send({ image: videoEl }); } catch (e) {} }
+      requestAnimationFrame(pump);
+    })();
+    return true;
+  } catch (e) {
+    showMsg('⚠️ Không mở được camera', 'Kiểm tra quyền camera của trình duyệt, hoặc chơi bằng chuột.', 3);
+    return false;
+  }
+}
+function stopCamera() {
+  camRunning = false;
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; videoEl.style.display = 'none';
+  hands3d.forEach(H => { H.seen = false; H.grp.visible = false; });
+  document.getElementById('btnCam').textContent = '📷 Bật camera';
+}
+
+/* ============================ CHẾ ĐỘ CHUỘT (dự phòng) ============================ */
+const mouse = { down: false, p: new THREE.Vector3().copy(SPAWN) };
+function pointerWorld(e) {
+  return new THREE.Vector3(
+    (e.clientX / innerWidth - 0.5) * 4.8,
+    (1 - e.clientY / innerHeight) * 3.1 + 0.15,
+    CONFIG.HAND_Z_BASE);
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (G.mode !== 'mouse' || G.over) return;
+  mouse.down = true; mouse.p.copy(pointerWorld(e));
+  G.hist = [];
+  if (G.state === 'IDLE') { G.state = 'HOLD'; showMsg('✊ ĐÃ CẦM BÓNG!', 'Kéo lên rồi THẢ chuột thật nhanh để ném!', 0); }
+});
+addEventListener('pointermove', e => {
+  if (G.mode !== 'mouse' || !mouse.down) return;
+  mouse.p.copy(pointerWorld(e));
+});
+addEventListener('pointerup', () => {
+  if (G.mode !== 'mouse' || !mouse.down) return;
+  mouse.down = false;
+  if (G.state === 'HOLD') {
+    const v = handVelocity().multiplyScalar(CONFIG.THROW_SCALE * 1.15);
+    if (v.length() > 1.6) throwBall(v);
+    else { G.state = 'FLY'; G.vel.copy(v.multiplyScalar(0.4)); G.shotsLeft--; refreshHud(); showMsg('😅 Rơi bóng rồi!', 'Thả chuột nhanh tay hơn nhé.', 1.2); }
+  }
+});
+
+/* ============================ LOGIC CẦM / NÉM MỖI KHUNG HÌNH ============================ */
+const midPoint = new THREE.Vector3();
+function updateHandsLogic(now) {
+  if (G.mode !== 'cam') return;
+  const fresh = hands3d.map(H => H.seen && (now - H.lastSeen < 160));
+  if (!fresh[0] || !fresh[1]) {
+    if (G.state === 'IDLE' && !G.over) showMsg('🖐️ Giơ CẢ HAI tay vào khung hình', 'Để hai bàn tay ôm lấy quả bóng…', 0);
+    G.holdSince = 0;
+    return;
+  }
+  midPoint.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
+  const sep = hands3d[0].center.distanceTo(hands3d[1].center);
+  G.hist.push({ p: midPoint.clone(), t: now });
+  while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
+  const palmOk = !CONFIG.REQUIRE_PALM_UP ||
+    (hands3d[0].palmUp > CONFIG.PALM_UP_MIN && hands3d[1].palmUp > CONFIG.PALM_UP_MIN);
+
+  if (G.state === 'IDLE') {
+    if (sep < CONFIG.HOLD_DIST && palmOk) {
+      if (!G.holdSince) G.holdSince = now;
+      else if (now - G.holdSince >= CONFIG.HOLD_STABLE_MS) {
+        G.state = 'HOLD';
+        showMsg('✊ ĐÃ CẦM BÓNG!', 'Hất mạnh CẢ HAI TAY LÊN về phía rổ để ném!', 0);
+        beep(660, 0.07, 0.08);
+      }
+    } else {
+      G.holdSince = 0;
+      if (sep < CONFIG.HOLD_DIST * 1.5 && !palmOk) showMsg('🖐️ Sắp được rồi…', 'NGỬA lòng bàn tay lên ôm dưới quả bóng nhé.', 0);
+      else showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai lòng bàn tay ngửa lên, áp sát nhau dưới bóng…', 0);
+    }
+  } else if (G.state === 'HOLD') {
+    ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0)), 0.65);
+    const v = handVelocity(), speed = v.length();
+    if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.35 || v.z < -0.55)) {
+      throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
+    } else if (sep > CONFIG.HOLD_DIST * CONFIG.SEP_MULT) {
+      if (speed > 1.6) throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
+      else {   // buông tay nhẹ = rơi bóng, mất lượt
+        G.state = 'FLY'; G.flightT = 0; G.scored = false;
+        G.vel.copy(v.multiplyScalar(0.5));
+        G.shotsLeft--; refreshHud();
+        showMsg('😅 Rơi bóng rồi!', 'Giữ hai tay chụm chắc hơn nhé.', 1.2);
+      }
+    }
+  }
+}
+
+/* ============================ VÒNG LẶP CHÍNH ============================ */
+const clock = new THREE.Clock();
+const debugEl = document.getElementById('debug');
+let dbgOn = new URLSearchParams(location.search).has('debug');
+addEventListener('keydown', e => { if (e.key === 'd' || e.key === 'D') { dbgOn = !dbgOn; debugEl.style.display = dbgOn ? 'block' : 'none'; } });
+let fpsCount = 0, fpsT = 0, fps = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
+  const t = clock.elapsedTime;
+
+  updateHandsLogic(now);
+  if (G.mode === 'mouse' && G.state === 'HOLD') {
+    ball.position.lerp(mouse.p, 0.6);
+    G.hist.push({ p: ball.position.clone(), t: now });
+    while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
+  }
+  if (G.state === 'IDLE') {   // bóng chờ: lơ lửng nhẹ
+    ball.position.set(SPAWN.x, SPAWN.y + Math.sin(t * 2.1) * 0.035, SPAWN.z);
+    ball.rotation.y += dt * 0.6;
+  }
+  if (G.state === 'FLY') ball.rotation.x -= dt * 3;
+  stepBall(dt);
+  if (G.state === 'WAIT' && !G.over) {
+    G.waitT += dt;
+    if (G.waitT > CONFIG.RESET_DELAY) newBall();
+  }
+  if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0 && G.state !== 'IDLE' && G.state !== 'HOLD') showMsg('', ''); }
+  updateNet(dt);
+  // Camera: khẽ "thở" cho cảm giác người thật
+  camera.position.set(CAM_POS.x + Math.sin(t * 0.6) * 0.012, CAM_POS.y + Math.sin(t * 0.83) * 0.010, CAM_POS.z);
+  camera.lookAt(0, 2.35, BOARD_Z);
+
+  fpsCount++; fpsT += dt;
+  if (fpsT >= 0.5) { fps = Math.round(fpsCount / fpsT); fpsCount = 0; fpsT = 0; }
+  if (dbgOn) {
+    const sep = (hands3d[0].seen && hands3d[1].seen)
+      ? hands3d[0].center.distanceTo(hands3d[1].center).toFixed(2) : '--';
+    debugEl.textContent =
+      'state=' + G.state + ' mode=' + G.mode + ' fps=' + fps +
+      '\nsep=' + sep + ' speed=' + handVelocity().length().toFixed(2) +
+      '\npalmUp=' + hands3d.map(H => H.palmUp.toFixed(2)).join(', ') +
+      '\nscore=' + G.score + ' balls=' + G.shotsLeft;
+  }
+  renderer.render(scene, camera);
+}
+
+/* ============================ NÚT BẤM / KHỞI ĐỘNG ============================ */
+const overlay = document.getElementById('overlay');
+async function begin(mode) {
+  G.mode = mode;
+  overlay.style.display = 'none';
+  if (mode === 'cam') {
+    showMsg('📷 Đang mở camera…', '', 0);
+    const ok = await startCamera();
+    if (!ok) G.mode = 'mouse';
+  }
+  resetGame();
+  if (G.mode === 'mouse') showMsg('🖱️ Nhấn giữ chuột vào bóng, kéo lên rồi thả để ném', '', 3);
+}
+document.getElementById('btnStartCam').addEventListener('click', () => begin('cam'));
+document.getElementById('btnStartMouse').addEventListener('click', () => begin('mouse'));
+document.getElementById('btnRestart').addEventListener('click', () => { overlay.style.display = 'none'; if (G.mode === 'none') G.mode = 'mouse'; resetGame(); });
+document.getElementById('btnCam').addEventListener('click', async () => {
+  if (camRunning) { stopCamera(); G.mode = 'mouse'; }
+  else { G.mode = 'cam'; await startCamera(); }
+});
+
+refreshHud();
+ball.position.copy(SPAWN);
+animate();
+
+/* Tự kiểm tra khi mở bằng ?test=1: thả bóng thẳng xuống rổ, kỳ vọng +2 điểm */
+if (new URLSearchParams(location.search).has('test')) {
+  G.mode = 'mouse'; overlay.style.display = 'none'; resetGame();
+  setTimeout(() => {
+    ball.position.set(RIM.x, RIM_Y + 0.5, RIM.z);
+    G.vel.set(0, -0.6, 0); G.state = 'FLY'; G.flightT = 0; G.scored = false; G.prevAbove = true;
+    setTimeout(() => {
+      const ok = G.score >= 2 && netState.amp > 0;
+      console.log(ok ? 'SELFTEST PASS: ghi điểm + lưới rung OK' : 'SELFTEST FAIL: score=' + G.score);
+      debugEl.style.display = 'block';
+      debugEl.textContent = ok ? 'SELFTEST PASS' : 'SELFTEST FAIL score=' + G.score;
+      resetGame();
+    }, 1400);
+  }, 700);
+}
+</script>
+</body>
+</html>
