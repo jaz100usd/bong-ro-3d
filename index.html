@@ -110,8 +110,8 @@ const CONFIG = {
   RELEASE_SPEED: 2.0,     // vận tốc tay tối thiểu (m/s) để NÉM (hạ từ 2,8: động tác đẩy chậm mà chắc vẫn phải được tính là ném)
   SEP_MULT: 1.5,          // tách tay quá ngưỡng cầm*hệ số này = buông
   THROW_SCALE: 2.3,       // vận tốc bóng = vận tốc tay * hệ số (rổ xa hơn nên tăng lực)
-  MAX_BALL_SPEED: 19,
-  AIM_ASSIST: 0.20,       // tỉ lệ bẻ hướng về tâm rổ khi ném
+  MAX_BALL_SPEED: 13,
+  AIM_ASSIST: 0.26,       // tỉ lệ bẻ hướng về tâm rổ khi ném
   GRAVITY: 9.8,
   RESTITUTION: 0.75,      // nảy sàn
   BOARD_RESTITUTION: 0.55, // bảng kính khá "chết" — bóng đập vào mất gần nửa đà
@@ -137,7 +137,7 @@ const CAM_POS = new THREE.Vector3(0, 1.66, 3.55);
 
 /* ============================ RENDERER / SCENE ============================ */
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));   // giới hạn 1,5 cho mượt trên máy yếu (bản trước 2 gây giựt)
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -166,7 +166,7 @@ addEventListener('resize', () => {
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 sun.position.set(4.5, 8.5, 3.5);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);   // bóng đổ 1024 là đủ nét ở khoảng cách này, nhẹ máy hơn hẳn 2048
 sun.shadow.camera.left = -8; sun.shadow.camera.right = 8;
 sun.shadow.camera.top = 9;  sun.shadow.camera.bottom = -6;
 sun.shadow.camera.far = 30; sun.shadow.bias = -0.0004;
@@ -845,7 +845,9 @@ function handVelocity() {
   let ref = H[0];
   for (let i = H.length - 2; i >= 0; i--) { ref = H[i]; if (last.t - H[i].t >= 0.09) break; }
   const dt = Math.max((last.t - ref.t) / 1000, 0.016);
-  return last.p.clone().sub(ref.p).divideScalar(dt);
+  const v = last.p.clone().sub(ref.p).divideScalar(dt);
+  if (v.length() > 7) v.setLength(7);   // cắt nhiễu: tay rung/giật khung hình không được biến thành "hất cực mạnh"
+  return v;
 }
 
 function throwBall(v, form = false) {
@@ -867,12 +869,16 @@ function throwBall(v, form = false) {
   const denom = 2 * Math.cos(EL) * Math.cos(EL) * (distX * Math.tan(EL) - dy);
   const vStar = denom > 0.5 ? Math.sqrt(CONFIG.GRAVITY * distX * distX / denom) * 1.08 : speed;
   _v2.copy(_v1).multiplyScalar(Math.cos(EL)); _v2.y = Math.sin(EL);
-  G.vel.lerp(_v2.multiplyScalar(vStar), form ? 0.30 : CONFIG.AIM_ASSIST);
+  G.vel.lerp(_v2.multiplyScalar(vStar), form ? 0.36 : CONFIG.AIM_ASSIST);
   // SÀN LỰC NÉM: ai đã làm đủ động tác đẩy—thả thì bóng PHẢI bay tới được
   // khu vực rổ — lực tay yếu được bù tới 80% lực mẫu; hướng lệch thì vẫn
   // trượt như thường. Chặn đứng lỗi "ném đủ động tác mà bóng không bay".
   const floorV = vStar * 0.8;
   if (G.vel.length() < floorV) G.vel.setLength(floorV);
+  // TRẦN LỰC NÉM: dù tay hất mạnh tới đâu, vận tốc rời tay cũng tối đa
+  // 11,8 m/s → đỉnh quỹ đạo ~6,1 m, KHÔNG BAO GIỜ chạm trần 8,6 m.
+  // (Bản trước chỉ kẹp lực ở đầu vào nên bóng vẫn xuyên trần.)
+  if (G.vel.length() > 11.8) G.vel.setLength(11.8);
   G.spin = 10 + G.vel.length() * 0.6;   // xoáy ngược ~2–3 vòng/giây như kỹ thuật ném chuẩn
   G.state = 'FLY'; G.flightT = 0; G.scored = false;
   G.prevAbove = ball.position.y > RIM_Y;
@@ -981,6 +987,13 @@ function stepBall(dt) {
     v.multiplyScalar(1 - 0.05 * h);            // cản gió rất nhẹ
     G.spin *= (1 - 0.10 * h);
     p.addScaledVector(v, h);
+    // Trần nhà thi đấu (8,6 m): lưới an toàn — với trần lực ném 11,8 m/s
+    // thì đỉnh quỹ đạo tối đa ~6,1 m, bóng không bao giờ lên tới đây;
+    // va chạm này chỉ là lớp dự phòng cho chắc chắn tuyệt đối.
+    if (p.y > 8.6 - BALL_R) {
+      p.y = 8.6 - BALL_R;
+      if (v.y > 0) { v.y = -v.y * 0.5; G.spin *= 0.8; }
+    }
     // Sàn: nảy + ma sát, xoáy ngược làm bóng "giật" ngược về phía người ném
     if (p.y < BALL_R) {
       p.y = BALL_R;
@@ -1179,10 +1192,11 @@ function updateHandsLogic(now) {
       else showMsg('🏀 Đưa nốt tay kia ôm lấy bóng', 'Một tay đã gần bóng rồi — đưa tay còn lại vào ôm cùng nhé.', 0);
     }
   } else if (G.state === 'HOLD') {
-    // Bóng nằm giữa hai tay nhưng LỆCH VỀ PHÍA CAMERA 0,30 m: kích thước
-    // bóng không đổi, chỉ nhờ phối cảnh gần—xa mà bóng trông TO khi cầm
-    // trên tay và nhỏ dần khi bay tới rổ (đúng ý thầy dặn).
-    ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0.30)), 0.65);
+    // Bóng NẰM TRÊN hai lòng bàn tay: cao hơn tâm tay 0,10 m (đỡ trên tay)
+    // và nhích 0,08 m VỀ PHÍA SÂN — xa người chơi. Bản trước kéo bóng
+    // 0,30 m về phía camera nên bóng như bị ÔM NGƯỢC vào ngực, thầy chê
+    // đúng. Kích thước bóng vẫn không đổi, chỉ là vị trí đặt bóng.
+    ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.10, -0.08)), 0.8);
     const v = handVelocity(), speed = v.length();
     // 1) NHÚN LẤY ĐÀ: hai tay đưa bóng hạ xuống rõ rệt so với lúc mới cầm
     if (midPoint.y < G.dipMinY) G.dipMinY = midPoint.y;
@@ -1251,7 +1265,7 @@ function animate() {
     let tx = SPAWN.x, ty = SPAWN.y + Math.sin(t * 2.1) * 0.035, tz = SPAWN.z;
     if (G.mode !== 'mouse' && hands3d[0].seen && hands3d[1].seen) {
       _v1.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
-      if (_v1.distanceTo(ball.position) < 1.25) { tx = _v1.x; ty = _v1.y + 0.04; tz = _v1.z + 0.30; }
+      if (_v1.distanceTo(ball.position) < 1.25) { tx = _v1.x; ty = _v1.y + 0.08; tz = _v1.z - 0.05; }
     }
     ball.position.lerp(_v2.set(tx, ty, tz), 0.18);
     ball.rotation.y += dt * 0.6;
