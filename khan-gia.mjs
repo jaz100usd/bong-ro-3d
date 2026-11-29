@@ -1,6 +1,7 @@
 // ============================================================================
 // THƯ VIỆN KHÁN GIẢ 3D — nhân vật tham số kiểu Đảo Đèn Lồng (PolyFork)
-// - 12 mẫu sẵn: nam/nữ × già/trẻ/thanh niên/thiếu niên/trẻ em (MAU_KHAN_GIA)
+// - 16 mẫu sẵn: nam/nữ × già/trẻ/thanh niên/thiếu niên/trẻ em (MAU_KHAN_GIA)
+//   (4 mẫu cuối phỏng theo ảnh nhân vật thầy gửi 29/11/2026 — xem mau-tham-khao/)
 // - Tư thế NGỒI sẵn trên ghế khán đài; 3 trạng thái diễn:
 //     idle  = ngồi xem, thở nhẹ, ngó quanh
 //     chat  = quay sang TRÒ CHUYỆN với khán giả bên cạnh (gật đầu, tay ra hiệu)
@@ -11,7 +12,7 @@
 import * as THREE from 'three';
 import { createKidAsset } from './kid-factory.mjs';
 
-/* 12 mẫu khán giả — đổi figure/age/build/màu là ra người khác hẳn */
+/* 16 mẫu khán giả — đổi figure/age/build/màu là ra người khác hẳn */
 export const MAU_KHAN_GIA = [
   { ten: 'ong-gia',        figure: 'masculine', age: 'old',   build: 1.04, coat: '#5a4a3a', denim: '#3c4148', skin: '#d9a877', hair: '#d9d9d9', cap: '#6b4a2f' },
   { ten: 'ba-gia',         figure: 'feminine',  age: 'old',   build: 1.00, coat: '#7a4a5e', denim: '#4a3a44', skin: '#d9a06f', hair: '#e8e8e8', cap: '#8c5a6e' },
@@ -25,6 +26,13 @@ export const MAU_KHAN_GIA = [
   { ten: 'be-gai',         figure: 'feminine',  age: 'kid',   build: 0.95, coat: '#d4699e', denim: '#8c5a7d', skin: '#eeb98d', hair: '#4a2c14', cap: '#b03a78' },
   { ten: 'anh-hai',        figure: 'masculine', age: 'teen',  build: 1.00, coat: '#e6e1d8', denim: '#31435f', skin: '#c98d64', hair: '#0f0d0b', cap: '#c9c2b4' },
   { ten: 'chi-hai',        figure: 'feminine',  age: 'adult', build: 1.00, coat: '#7a4a9e', denim: '#31435f', skin: '#e0ac82', hair: '#191410', cap: '#5e357d' },
+  // 4 mẫu phỏng theo ảnh thầy gửi 29/11/2026 (mau-tham-khao/): giữ MÀU tóc +
+  // trang phục của ảnh mẫu, mặt trẻ kiểu thanh niên, phong cách hoạt hình
+  // của nhà — trang phục đời thường kín đáo, cổ vũ bình thường.
+  { ten: 'anh-toc-dai',    figure: 'masculine', age: 'adult', build: 1.00, coat: '#2e4a68', denim: '#1d1f24', skin: '#e0ac82', hair: '#101216', cap: '#2e4a68' },
+  { ten: 'chi-polo-trang', figure: 'feminine',  age: 'teen',  build: 0.92, coat: '#eef0f2', denim: '#3a5f9e', skin: '#eeb98d', hair: '#5a3a22', cap: '#31517d' },
+  { ten: 'chi-toc-bob',    figure: 'feminine',  age: 'teen',  build: 0.92, coat: '#17181c', denim: '#27364e', skin: '#e3aa7c', hair: '#0d0d10', cap: '#17181c' },
+  { ten: 'anh-so-mi',      figure: 'masculine', age: 'adult', build: 1.02, coat: '#eef0f2', denim: '#1d1f24', skin: '#dda06f', hair: '#101216', cap: '#eef0f2' },
 ];
 
 const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
