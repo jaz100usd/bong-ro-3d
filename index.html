@@ -72,6 +72,8 @@
       🖐️ <b>Chụm hai bàn tay</b> ngửa lên, ôm lấy quả bóng để CẦM bóng.<br>
       🎯 Giữ chắc rồi <b>hất mạnh hai tay lên</b> về phía rổ để NÉM.<br>
       🏀 Bóng lọt rổ từ trên xuống = <b>2 điểm</b>. Mỗi lượt có <b>10 quả</b>.<br>
+      📍 <b>CHỌN VỊ TRÍ NÉM BẰNG TAY</b> (chọn trước, chốt xong mới cầm bóng được): giơ <b>MỘT bàn tay</b> — <b>1 ngón</b> = vị trí 1 (góc trái), 2 = cánh trái, 3 = trung tâm, 4 = cánh phải, <b>5 ngón</b> = vị trí 5 (góc phải); <b>✊ NẮM ĐẤM</b> (không giơ ngón nào) = vị trí 6 <b>GIỮA SÂN</b> siêu xa. <b>Giữ yên số ngón (hoặc nắm đấm) khoảng 1 giây</b> để game chốt vị trí.<br>
+      ✌️ Đưa <b>hai tay</b> lên là để CẦM BÓNG — khi thấy 2 tay, game không đếm ngón tay, nên cứ yên tâm ôm bóng, không lo nhảy vị trí.<br>
       💡 Ngồi cách camera 0,5–1 m, đủ sáng, giơ tay trong khung hình.
     </div>
     <button class="gbtn big" id="btnStartCam">📷 Bắt đầu — Dùng camera</button>
@@ -144,9 +146,10 @@ const camBase = CAM_POS.clone();   // vi tri camera goc thuong — doi theo cho 
 const SPOTS = [
   { x: -6.4, z: -3.2, name: 'Vị trí 1 — Góc trái' },
   { x: -4.4, z: 0.6, name: 'Vị trí 2 — Cánh trái' },
-  { x: 0, z: 2.90, name: 'Vị trí 3 — Giữa sân' },
+  { x: 0, z: 2.90, name: 'Vị trí 3 — Trung tâm' },
   { x: 4.4, z: 0.6, name: 'Vị trí 4 — Cánh phải' },
-  { x: 6.4, z: -3.2, name: 'Vị trí 5 — Góc phải' }
+  { x: 6.4, z: -3.2, name: 'Vị trí 5 — Góc phải' },
+  { x: 0, z: 7.75, name: 'Vị trí 6 — Giữa sân (siêu xa)' }
 ];
 
 /* ============================ RENDERER / SCENE ============================ */
@@ -800,7 +803,7 @@ const G = {
   over: false,
   // v20: chon vi tri nem bang ngon tay (1-5 ngon = vi tri 1-5), chon truoc moi duoc cam bong
   posIndex: null, spawnPos: SPAWN.clone(), fwd: new THREE.Vector3(0, 0, -1),
-  selCount: 0, selSince: 0, selMsgAt: 0
+  selCount: -1, selSince: 0, selMsgAt: 0
 };
 const msgEl = document.getElementById('msg');
 const subEl = document.getElementById('submsg');
@@ -1033,7 +1036,7 @@ function endRound() {
 }
 function resetGame() {
   G.score = 0; G.shotsLeft = CONFIG.SHOTS; G.over = false; G.hist = [];
-  G.posIndex = null; G.selCount = 0; G.selSince = 0;
+  G.posIndex = null; G.selCount = -1; G.selSince = 0;
   G.spawnPos.copy(SPAWN); G.fwd.set(0, 0, -1);
   handAnchor.pos.set(0, 0, SPAWN.z); handAnchor.f.set(0, 0, -1); handAnchor.r.set(1, 0, 0);
   camBase.copy(CAM_POS);
@@ -1077,7 +1080,7 @@ function throwBall(v, form = false) {
   const vStar = denom > 0.5 ? Math.sqrt(CONFIG.GRAVITY * distX * distX / denom) * 1.0 : 9.4;
   let power = 0.88 + effort * 0.24 + Math.max(0, effort - 0.7) * 0.30;   // qua 70% cong suc: luc doi nhanh — nem qua manh la bay dai, dap bang/vanh sau bat ra                    // dai vao ro that do duoc ~0.95-1.03 lan v*: effort 0.3 vua du, 0.6 trung tam, 1.0 hoi dai
   if (form) power += (1.0 - power) * 0.18;             // dung form: keo luc ve gan tam vao ro
-  const target = THREE.MathUtils.clamp(power * vStar, vStar * 0.85, 11.8);
+  const target = THREE.MathUtils.clamp(power * vStar, vStar * 0.85, 13.5);   // v22: tran 13,5 (truoc 11,8) — vi tri 6 GIUA SAN co vStar ~11,6; tran cu ep moi cu nem >=62% cong suc ve cung mot toc do nen nem manh cung vao; tran moi cho nem qua manh bay dai nhu cac vi tri khac
   _v2.copy(_v1).multiplyScalar(Math.cos(EL)); _v2.y = Math.sin(EL);
   G.vel.copy(_v2).multiplyScalar(target);
   G.spin = 10 + G.vel.length() * 0.6;   // xoay nguoc ~2-3 vong/giay nhu ky thuat nem chuan
@@ -1188,8 +1191,8 @@ function stepBall(dt) {
     v.multiplyScalar(1 - 0.05 * h);            // cản gió rất nhẹ
     G.spin *= (1 - 0.10 * h);
     p.addScaledVector(v, h);
-    // Trần nhà thi đấu (8,6 m): lưới an toàn — với trần lực ném 11,8 m/s
-    // thì đỉnh quỹ đạo tối đa ~6,1 m, bóng không bao giờ lên tới đây;
+    // Trần nhà thi đấu (8,6 m): lưới an toàn — với trần lực ném 13,5 m/s (v22)
+    // thì đỉnh quỹ đạo tối đa ~7,7 m, bóng vẫn không lên tới đây;
     // va chạm này chỉ là lớp dự phòng cho chắc chắn tuyệt đối.
     if (p.y > 8.6 - BALL_R) {
       p.y = 8.6 - BALL_R;
@@ -1289,12 +1292,12 @@ function countFingers(lm) {
 }
 function updateSelection(now) {
   if (G.state !== 'SELECT' && G.state !== 'IDLE') return;
-  if (!lastLm || !lastLm.length || now - lastLmAt > 300) { G.selCount = 0; G.selSince = 0; return; }
+  if (!lastLm || !lastLm.length || now - lastLmAt > 300) { G.selCount = -1; G.selSince = 0; return; }
   // v21: CHI dem ngon khi thay DUNG MOT ban tay. Hai ban tay cung luc la dong tac CAM BONG,
   // khong phai lenh chon vi tri — tay cam bong xoe 5 ngon tung bi dem nham thanh "vi tri 5".
   // Thay 2 tay thi xoa bo dem ngay (ke ca khi MediaPipe nhap nhay roi 1 tay, dem lai tu dau).
   if (lastLm.length !== 1) {
-    G.selCount = 0; G.selSince = 0;
+    G.selCount = -1; G.selSince = 0;
     if (G.state === 'SELECT' && now - (G.selMsgAt || 0) > 200) {
       G.selMsgAt = now;
       showMsg('✋ Đang thấy 2 bàn tay — chỉ giơ MỘT bàn tay để chọn vị trí', 'Hạ bàn tay còn lại xuống, giữ số ngón yên một nhịp', 0);
@@ -1302,21 +1305,27 @@ function updateSelection(now) {
     return;
   }
   const c = countFingers(lastLm[0]);
+  const idx = (c === 0) ? 5 : c - 1;   // v22: NAM DAM (0 ngon) = vi tri 6 — GIUA SAN sieu xa; 1-5 ngon = vi tri 1-5
   if (c !== G.selCount) { G.selCount = c; G.selSince = now; }
   if (G.state === 'SELECT' && now - (G.selMsgAt || 0) > 200) {
     G.selMsgAt = now;
-    if (c >= 1 && c <= 5) showMsg('✋ Bạn đang giơ ' + c + ' ngón — ' + SPOTS[c - 1].name, 'Giữ yên một nhịp để chốt vị trí…', 0);
-    else showMsg('✋ Chọn vị trí ném: giơ 1–5 ngón tay', 'Một bàn tay thôi — số ngón là số vị trí (1 ở trái nhất, 5 ở phải nhất)', 0);
+    if (c === 0) showMsg('✊ Nắm đấm — ' + SPOTS[5].name, 'Giữ yên một nhịp để chốt vị trí…', 0);
+    else if (c >= 1 && c <= 5) showMsg('✋ Bạn đang giơ ' + c + ' ngón — ' + SPOTS[c - 1].name, 'Giữ yên một nhịp để chốt vị trí…', 0);
+    else showMsg('✋ Chọn vị trí ném: giơ 1–5 ngón tay, hoặc NẮM ĐẤM = vị trí 6 giữa sân', 'Một bàn tay thôi — giữ yên số ngón (hoặc nắm đấm) một nhịp để chốt', 0);
   }
-  if (c >= 1 && c <= 5 && now - G.selSince > 600) {
+  if (G.state === 'IDLE' && G.posIndex !== idx && now - G.selSince > 300 && now - (G.selMsgAt || 0) > 400) {
+    G.selMsgAt = now;
+    showMsg(c === 0 ? '✊ Nắm đấm — giữ thêm một nhịp để chuyển sang ' + SPOTS[5].name : '✋ ' + c + ' ngón — giữ thêm một nhịp để chuyển sang ' + SPOTS[idx].name, '', 0.5);
+  }
+  if (c >= 0 && c <= 5 && now - G.selSince > 600) {
     if (G.state === 'SELECT') {
-      applySpot(c - 1, true);
+      applySpot(idx, true);
       G.state = 'IDLE';
       if (tourT > 0) { tourT = 0; crowdAudio.stopLong(); }
-      G.selCount = 0; G.selSince = 0;
-    } else if (G.posIndex !== c - 1) {
-      applySpot(c - 1, true);
-      G.selCount = 0; G.selSince = 0;
+      G.selCount = -1; G.selSince = 0;
+    } else if (G.posIndex !== idx) {
+      applySpot(idx, true);
+      G.selCount = -1; G.selSince = 0;
     }
   }
 }
