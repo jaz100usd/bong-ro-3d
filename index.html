@@ -337,8 +337,8 @@ const crowdSeats = [];
     s.position.set(x, y - 0.25, z); s.rotation.y = ry; envGroup.add(s);
   }
   // Khán giả CHỈ ngồi hai khán đài BÊN (theo ý thầy: không ngồi trước rổ).
-  // Mỗi bên 2 hàng ghế, chừa vài chỗ trống ngẫu nhiên cho tự nhiên.
-  const ROWS = [{ dx: 7.20, y: 0.55 }, { dx: 7.95, y: 1.38 }];
+  // Mỗi bên 4 hàng ghế (v24: GẤP ĐÔI khán giả theo lệnh thầy), chừa vài chỗ trống cho tự nhiên.
+  const ROWS = [{ dx: 7.20, y: 0.55 }, { dx: 7.95, y: 1.38 }, { dx: 8.70, y: 2.21 }, { dx: 9.45, y: 3.04 }];
   for (const side of [-1, 1]) {
     ROWS.forEach((row, r) => {
       stepRow(15.5, side * (row.dx + 0.30), row.y, 0, Math.PI / 2);
@@ -557,7 +557,7 @@ glbLoader.load('san-bong-ro.glb', (gltf) => {
   } catch (e) { /* giu ban ma */ }
 }, undefined, () => { /* khong co file san — giu ban ma */ });
 
-{ // khan gia Blender: 4 mau x (ngoi / ngoi co vu), hop nhat theo vat lieu cho nhe may
+{ // khan gia Blender: 4 mau x (ngoi / ngoi co vu), hop nhat theo vat lieu cho nhe may — v24: 4 hang moi ben, 42 nguoi (gap doi 21)
   const VARIANTS = ['anh-denim', 'chi-polo', 'chi-bob', 'anh-somi'];
   const loads = [];
   for (const v of VARIANTS) for (const pz of ['ngoi', 'ngoi-covu', 'dung'])
@@ -571,7 +571,7 @@ glbLoader.load('san-bong-ro.glb', (gltf) => {
       const seats = [];
       let idx = 0;
       for (const side of [-1, 1]) {
-        [{ dx: 8.05, y: 0.48 }, { dx: 8.85, y: 0.98 }].forEach((row, r2) => {
+        [{ dx: 8.05, y: 0.48 }, { dx: 8.85, y: 0.98 }, { dx: 9.65, y: 1.48 }, { dx: 10.45, y: 1.98 }].forEach((row, r2) => {
           [-6.6, -4.5, -2.4, -0.3, 1.8, 3.9, 6.0].forEach((by, i) => {
             if ((i + r2 + (side > 0 ? 1 : 0)) % 4 === 3) return;
             const cheer = (i + r2) % 3 === 0;
