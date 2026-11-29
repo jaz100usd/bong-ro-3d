@@ -92,6 +92,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createCrowd } from './khan-gia.mjs';
 
 /* =====================================================================
    BÓNG RỔ KHÔNG CHẠM 3D — sân 3D góc nhìn thứ nhất, 2 bàn tay ảo
@@ -298,91 +299,34 @@ function crowdTexture() {
     s.position.set(sx2 * 9.25, 4.7, z); scene.add(s);
   });
 }
-/* ================= KHÁN GIẢ 3D (instancing — hàng ghế đầu) =================
-   Người low-poly gồm 3 khối instanced: thân (màu áo), đầu (màu da), tay giơ
-   cổ vũ. Mỗi người có pha riêng: nhún nhảy + lắc nhẹ; ghi điểm thì cả sân
-   bùng nổ (crowd.energy = 1) rồi hạ dần. Chỉ 3 draw call cho ~46 người. */
-const crowd = { energy: 0.25, list: [], dummy: new THREE.Object3D() };
+/* ================= KHÁN GIẢ 3D — NHÂN VẬT THẬT (thư viện dùng chung) ====
+   Nhân vật tham số kiểu Đảo Đèn Lồng: 12 mẫu nam/nữ × già/trẻ/thanh niên/
+   thiếu niên/trẻ em, ngồi thật trên bậc ghế. Ba trạng thái diễn: ngồi xem,
+   TRÒ CHUYỆN với người bên cạnh, CỔ VŨ giơ hai tay (vào rổ là cả sân bùng
+   nổ qua crowd.energy = 1). Tay không cầm đèn. Xem thu-vien-nhan-vat/. */
+const crowdSeats = [];
 {
-  const seats = [];
   const stepMat = new THREE.MeshStandardMaterial({ color: 0x232f4d, roughness: 1 });
   function stepRow(w, x, y, z, ry) {
     const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 0.55), stepMat);
     s.position.set(x, y - 0.25, z); s.rotation.y = ry; scene.add(s);
   }
-  // Khán đài sau rổ: 2 hàng × 14 người
+  // Khán đài sau rổ: 2 hàng × 8 người
   for (let r = 0; r < 2; r++) {
     const y = 0.55 + r * 0.92, z = -9.85 - r * 0.42;
     stepRow(16.4, 0, y, z + 0.18, 0);
-    for (let i = 0; i < 14; i++) seats.push({ x: -7.3 + i * 1.12 + (r % 2) * 0.3, y, z, ry: 0 });
+    for (let i = 0; i < 8; i++) crowdSeats.push({ x: -6.1 + i * 1.75 + (r % 2) * 0.4, y, z, ry: 0 });
   }
-  // Hai khán đài bên: 1 hàng × 9 người mỗi bên
+  // Hai khán đài bên: 2 người mỗi bên
   for (const side of [-1, 1]) {
     const y = 0.55, x = side * 7.45;
-    stepRow(15, x + side * 0.18, y, 0, Math.PI/2);
-    for (let i = 0; i < 9; i++) seats.push({ x, y, z: -6.4 + i * 1.6, ry: side < 0 ? Math.PI/2 : -Math.PI/2 });
+    stepRow(15, x + side * 0.18, y, 0, Math.PI / 2);
+    for (const z of [-3.1, 3.1]) crowdSeats.push({ x, y, z, ry: side < 0 ? Math.PI / 2 : -Math.PI / 2 });
   }
-  const N = seats.length;
-  // Thân: đùi ngồi + thân trên (gộp 2 hộp)
-  const legGeo = new THREE.BoxGeometry(0.34, 0.15, 0.36); legGeo.translate(0, 0.10, 0.10);
-  const torsoGeo = new THREE.BoxGeometry(0.36, 0.52, 0.21); torsoGeo.translate(0, 0.42, -0.03);
-  const bodyGeo = mergeGeometries([legGeo, torsoGeo]);
-  const headGeo = new THREE.SphereGeometry(0.115, 10, 8); headGeo.translate(0, 0.83, -0.02);
-  const armL = new THREE.BoxGeometry(0.07, 0.44, 0.07); armL.translate(0, 0.22, 0);
-  armL.applyMatrix4(new THREE.Matrix4().makeRotationZ(0.55)); armL.translate(-0.24, 0.60, 0);
-  const armR = new THREE.BoxGeometry(0.07, 0.44, 0.07); armR.translate(0, 0.22, 0);
-  armR.applyMatrix4(new THREE.Matrix4().makeRotationZ(-0.55)); armR.translate(0.24, 0.60, 0);
-  const armsGeo = mergeGeometries([armL, armR]);
-  const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  const headMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-  const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, N);
-  const heads = new THREE.InstancedMesh(headGeo, headMat, N);
-  const arms = new THREE.InstancedMesh(armsGeo, bodyMat.clone(), N);
-  const shirts = [0xc23b2e, 0x2e5fc2, 0xe0a51c, 0x3f9e58, 0xe6e1d8, 0x7a4a9e, 0x2aa7a0, 0xd4691e, 0xb03a5e, 0x46618c];
-  const skins = [0xf2c79b, 0xe0ac82, 0xc98d64, 0xa06a42, 0x7c4f2e];
-  const col = new THREE.Color();
-  seats.forEach((s, i) => {
-    crowd.list.push({ ...s, phase: Math.random() * Math.PI * 2,
-      speed: 1.6 + Math.random() * 1.6, armSeed: Math.random() });
-    const shirt = shirts[(Math.random()*shirts.length)|0];
-    bodies.setColorAt(i, col.setHex(shirt));
-    arms.setColorAt(i, col.setHex(shirt));
-    heads.setColorAt(i, col.setHex(skins[(Math.random()*skins.length)|0]));
-  });
-  bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  arms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  scene.add(bodies); scene.add(heads); scene.add(arms);
-  crowd.bodies = bodies; crowd.heads = heads; crowd.arms = arms;
 }
-function updateCrowd(dt, t) {
-  crowd.energy = Math.max(0.25, crowd.energy - dt * 0.35);
-  const E = crowd.energy, D = crowd.dummy;
-  for (let i = 0; i < crowd.list.length; i++) {
-    const s = crowd.list[i];
-    const bob = Math.abs(Math.sin(t * s.speed * (1 + E) + s.phase)) * 0.085 * E;
-    const sway = Math.sin(t * s.speed * 0.7 + s.phase) * 0.05 * E;
-    D.position.set(s.x, s.y + bob, s.z);
-    D.rotation.set(0, s.ry + sway * 0.4, sway);
-    D.scale.setScalar(1);
-    D.updateMatrix();
-    crowd.bodies.setMatrixAt(i, D.matrix);
-    crowd.heads.setMatrixAt(i, D.matrix);
-    // Tay giơ: bùng nổ thì gần như ai cũng giơ; bình thường ~1/4 số người
-    const up = s.armSeed < 0.25 + E * 0.65;
-    if (up) {
-      D.position.y = s.y + bob + Math.sin(t * s.speed * 2 + s.phase) * 0.02 * E;
-      D.updateMatrix();
-      crowd.arms.setMatrixAt(i, D.matrix);
-    } else {
-      D.position.set(0, -10, 0); D.updateMatrix();
-      crowd.arms.setMatrixAt(i, D.matrix);
-    }
-  }
-  crowd.bodies.instanceMatrix.needsUpdate = true;
-  crowd.heads.instanceMatrix.needsUpdate = true;
-  crowd.arms.instanceMatrix.needsUpdate = true;
-}
+const crowd = createCrowd(crowdSeats);
+scene.add(crowd.group);
+function updateCrowd(dt, t) { crowd.update(dt, t); }
 
 /* Bảng điểm điện tử treo trên cao sau rổ */
 const boardCanvas = document.createElement('canvas');
