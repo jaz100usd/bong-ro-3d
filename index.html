@@ -91,6 +91,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* =====================================================================
    BÓNG RỔ KHÔNG CHẠM 3D — sân 3D góc nhìn thứ nhất, 2 bàn tay ảo
@@ -98,9 +99,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
    ===================================================================== */
 const CONFIG = {
   SHOTS: 10,
-  HOLD_DIST: 0.20,        // khoảng cách 2 tâm tay (m) để coi là đang chụm
+  HOLD_DIST: 0.32,        // khoảng cách 2 tâm tay (m) để coi là đang chụm quanh bóng
   HOLD_STABLE_MS: 300,    // chụm ổn định bấy nhiêu ms thì CẦM
-  REQUIRE_PALM_UP: true,  // yêu cầu lòng bàn tay ngửa khi cầm
+  GRAB_RADIUS: 0.55,      // điểm giữa 2 tay phải gần bóng trong bán kính này (m)
+  REQUIRE_PALM_UP: false, // lòng bàn tay ngửa chỉ là gợi ý, KHÔNG chặn cầm bóng
   PALM_UP_MIN: 0.30,      // ngưỡng "ngửa" của lòng bàn tay (0..1)
   PALM_UP_SIGN: 1,        // đổi -1 nếu ngửa mà không nhận
   RELEASE_SPEED: 2.8,     // vận tốc tay tối thiểu (m/s) để NÉM
@@ -240,13 +242,17 @@ scene.add(floor);
 function crowdTexture() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#131c33'; g.fillRect(0, 0, 512, 128);
-  const cols = ['#d9c8a9','#a33','#3a6bc5','#ddd','#48755a','#c9a227','#7a4a8c','#bbb','#845'];
-  for (let i = 0; i < 1500; i++) {
+  g.fillStyle = '#101828'; g.fillRect(0, 0, 512, 128);
+  const cols = ['#8f8272','#6e3a3a','#3a5480','#8a8a86','#42594c','#77662e','#54425e','#75726c','#5e4438'];
+  for (let i = 0; i < 620; i++) {
     g.fillStyle = cols[(Math.random()*cols.length)|0];
-    g.globalAlpha = 0.25 + Math.random()*0.6;
-    g.beginPath(); g.arc(Math.random()*512, Math.random()*128, 2 + Math.random()*2.4, 0, 7); g.fill();
+    g.globalAlpha = 0.16 + Math.random()*0.30;
+    g.beginPath(); g.arc(Math.random()*512, Math.random()*128, 3 + Math.random()*3.4, 0, 7); g.fill();
   }
+  g.globalAlpha = 1;
+  const sh = g.createLinearGradient(0, 0, 0, 128);
+  sh.addColorStop(0, 'rgba(0,0,0,0.35)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sh; g.fillRect(0, 0, 512, 128);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping; t.repeat.x = 6;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -272,6 +278,92 @@ function crowdTexture() {
     lamp.position.set(x, y, z); lamp.lookAt(0, 0.8, -1); scene.add(lamp);
   });
 }
+/* ================= KHÁN GIẢ 3D (instancing — hàng ghế đầu) =================
+   Người low-poly gồm 3 khối instanced: thân (màu áo), đầu (màu da), tay giơ
+   cổ vũ. Mỗi người có pha riêng: nhún nhảy + lắc nhẹ; ghi điểm thì cả sân
+   bùng nổ (crowd.energy = 1) rồi hạ dần. Chỉ 3 draw call cho ~46 người. */
+const crowd = { energy: 0.25, list: [], dummy: new THREE.Object3D() };
+{
+  const seats = [];
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0x232f4d, roughness: 1 });
+  function stepRow(w, x, y, z, ry) {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 0.55), stepMat);
+    s.position.set(x, y - 0.25, z); s.rotation.y = ry; scene.add(s);
+  }
+  // Khán đài sau rổ: 2 hàng × 14 người
+  for (let r = 0; r < 2; r++) {
+    const y = 0.55 + r * 0.92, z = -8.45 - r * 0.42;
+    stepRow(16.4, 0, y, z + 0.18, 0);
+    for (let i = 0; i < 14; i++) seats.push({ x: -7.3 + i * 1.12 + (r % 2) * 0.3, y, z, ry: 0 });
+  }
+  // Hai khán đài bên: 1 hàng × 9 người mỗi bên
+  for (const side of [-1, 1]) {
+    const y = 0.55, x = side * 7.45;
+    stepRow(15, x + side * 0.18, y, 0, Math.PI/2);
+    for (let i = 0; i < 9; i++) seats.push({ x, y, z: -6.4 + i * 1.6, ry: side < 0 ? Math.PI/2 : -Math.PI/2 });
+  }
+  const N = seats.length;
+  // Thân: đùi ngồi + thân trên (gộp 2 hộp)
+  const legGeo = new THREE.BoxGeometry(0.34, 0.15, 0.36); legGeo.translate(0, 0.10, 0.10);
+  const torsoGeo = new THREE.BoxGeometry(0.36, 0.52, 0.21); torsoGeo.translate(0, 0.42, -0.03);
+  const bodyGeo = mergeGeometries([legGeo, torsoGeo]);
+  const headGeo = new THREE.SphereGeometry(0.115, 10, 8); headGeo.translate(0, 0.83, -0.02);
+  const armL = new THREE.BoxGeometry(0.07, 0.44, 0.07); armL.translate(0, 0.22, 0);
+  armL.applyMatrix4(new THREE.Matrix4().makeRotationZ(0.55)); armL.translate(-0.24, 0.60, 0);
+  const armR = new THREE.BoxGeometry(0.07, 0.44, 0.07); armR.translate(0, 0.22, 0);
+  armR.applyMatrix4(new THREE.Matrix4().makeRotationZ(-0.55)); armR.translate(0.24, 0.60, 0);
+  const armsGeo = mergeGeometries([armL, armR]);
+  const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  const headMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+  const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, N);
+  const heads = new THREE.InstancedMesh(headGeo, headMat, N);
+  const arms = new THREE.InstancedMesh(armsGeo, bodyMat.clone(), N);
+  const shirts = [0xc23b2e, 0x2e5fc2, 0xe0a51c, 0x3f9e58, 0xe6e1d8, 0x7a4a9e, 0x2aa7a0, 0xd4691e, 0xb03a5e, 0x46618c];
+  const skins = [0xf2c79b, 0xe0ac82, 0xc98d64, 0xa06a42, 0x7c4f2e];
+  const col = new THREE.Color();
+  seats.forEach((s, i) => {
+    crowd.list.push({ ...s, phase: Math.random() * Math.PI * 2,
+      speed: 1.6 + Math.random() * 1.6, armSeed: Math.random() });
+    const shirt = shirts[(Math.random()*shirts.length)|0];
+    bodies.setColorAt(i, col.setHex(shirt));
+    arms.setColorAt(i, col.setHex(shirt));
+    heads.setColorAt(i, col.setHex(skins[(Math.random()*skins.length)|0]));
+  });
+  bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  arms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(bodies); scene.add(heads); scene.add(arms);
+  crowd.bodies = bodies; crowd.heads = heads; crowd.arms = arms;
+}
+function updateCrowd(dt, t) {
+  crowd.energy = Math.max(0.25, crowd.energy - dt * 0.35);
+  const E = crowd.energy, D = crowd.dummy;
+  for (let i = 0; i < crowd.list.length; i++) {
+    const s = crowd.list[i];
+    const bob = Math.abs(Math.sin(t * s.speed * (1 + E) + s.phase)) * 0.085 * E;
+    const sway = Math.sin(t * s.speed * 0.7 + s.phase) * 0.05 * E;
+    D.position.set(s.x, s.y + bob, s.z);
+    D.rotation.set(0, s.ry + sway * 0.4, sway);
+    D.scale.setScalar(1);
+    D.updateMatrix();
+    crowd.bodies.setMatrixAt(i, D.matrix);
+    crowd.heads.setMatrixAt(i, D.matrix);
+    // Tay giơ: bùng nổ thì gần như ai cũng giơ; bình thường ~1/4 số người
+    const up = s.armSeed < 0.25 + E * 0.65;
+    if (up) {
+      D.position.y = s.y + bob + Math.sin(t * s.speed * 2 + s.phase) * 0.02 * E;
+      D.updateMatrix();
+      crowd.arms.setMatrixAt(i, D.matrix);
+    } else {
+      D.position.set(0, -10, 0); D.updateMatrix();
+      crowd.arms.setMatrixAt(i, D.matrix);
+    }
+  }
+  crowd.bodies.instanceMatrix.needsUpdate = true;
+  crowd.heads.instanceMatrix.needsUpdate = true;
+  crowd.arms.instanceMatrix.needsUpdate = true;
+}
+
 /* Bảng điểm điện tử treo trên cao sau rổ */
 const boardCanvas = document.createElement('canvas');
 boardCanvas.width = 1024; boardCanvas.height = 320;
@@ -525,6 +617,45 @@ function refreshHud() {
   ballsEl.firstChild.textContent = '🏀 ' + G.shotsLeft;
   drawScoreboard();
 }
+/* Âm thanh khán giả: tiếng ồn nâu qua lọc thông thấp (rì rào cổ vũ),
+   vào rổ thì dâng trào + mở dải tần — tổng hợp bằng WebAudio, không cần file. */
+const crowdAudio = {
+  ctx: null, gain: null, filter: null,
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    try {
+      const C = new (window.AudioContext || window.webkitAudioContext)();
+      this.ctx = C;
+      const len = 2 * C.sampleRate;
+      const buf = C.createBuffer(1, len, C.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+      const src = C.createBufferSource(); src.buffer = buf; src.loop = true;
+      this.filter = C.createBiquadFilter(); this.filter.type = 'lowpass'; this.filter.frequency.value = 700;
+      this.gain = C.createGain(); this.gain.gain.value = 0.045;
+      src.connect(this.filter); this.filter.connect(this.gain); this.gain.connect(C.destination);
+      src.start();
+      const lfo = C.createOscillator(); lfo.frequency.value = 0.13;
+      const lfoG = C.createGain(); lfoG.gain.value = 0.015;
+      lfo.connect(lfoG); lfoG.connect(this.gain.gain); lfo.start();
+    } catch (e) { /* không âm thanh cũng không sao */ }
+  },
+  cheer() {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    const C = this.ctx, t = C.currentTime;
+    this.gain.gain.cancelScheduledValues(t);
+    this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.05), t);
+    this.gain.gain.linearRampToValueAtTime(0.26, t + 0.18);
+    this.gain.gain.exponentialRampToValueAtTime(0.05, t + 2.4);
+    this.filter.frequency.cancelScheduledValues(t);
+    this.filter.frequency.setValueAtTime(this.filter.frequency.value, t);
+    this.filter.frequency.linearRampToValueAtTime(1500, t + 0.3);
+    this.filter.frequency.linearRampToValueAtTime(700, t + 2.2);
+  }
+};
+
 function beep(freq, dur, vol = 0.15) {
   try {
     beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
@@ -628,7 +759,7 @@ function stepBall(dt) {
     const dx = p.x - RIM.x, dz = p.z - RIM.z;
     if (Math.hypot(dx, dz) < RIM_R - 0.055) {
       G.scored = true; G.score += 2; refreshHud();
-      netState.amp = 1;
+      netState.amp = 1; crowd.energy = 1; crowdAudio.cheer();
       v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
       p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
       showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
@@ -664,6 +795,9 @@ function onHandResults(res) {
       H.seen = true; H.lastSeen = now;
       H.grp.visible = true;
       poseHand(H);
+    } else {
+      // Tay không còn trong khung hình → ẩn tay ảo ngay
+      H.seen = false; H.grp.visible = false;
     }
   }
 }
@@ -732,9 +866,19 @@ addEventListener('pointerup', () => {
 const midPoint = new THREE.Vector3();
 function updateHandsLogic(now) {
   if (G.mode !== 'cam') return;
-  const fresh = hands3d.map(H => H.seen && (now - H.lastSeen < 160));
+  hands3d.forEach(H => { if (H.seen && (now - H.lastSeen) >= 160) { H.seen = false; H.grp.visible = false; } });
+  const fresh = hands3d.map(H => H.seen);
   if (!fresh[0] || !fresh[1]) {
-    if (G.state === 'IDLE' && !G.over) showMsg('🖐️ Giơ CẢ HAI tay vào khung hình', 'Để hai bàn tay ôm lấy quả bóng…', 0);
+    if (G.state === 'HOLD') {
+      // Đang cầm mà mất tay khỏi khung hình = rơi bóng, mất lượt
+      G.state = 'FLY'; G.flightT = 0; G.scored = false;
+      G.vel.set(0, -0.5, 0);
+      G.shotsLeft--; refreshHud();
+      showMsg('😅 Mất tay — rơi bóng rồi!', 'Giữ cả hai tay trong khung hình khi đang cầm bóng nhé.', 2);
+      beep(180, 0.2, 0.1);
+    } else if (G.state === 'IDLE' && !G.over) {
+      showMsg('🖐️ Giơ CẢ HAI tay vào khung hình', 'Để hai bàn tay ôm lấy quả bóng…', 0);
+    }
     G.holdSince = 0;
     return;
   }
@@ -746,8 +890,12 @@ function updateHandsLogic(now) {
     (hands3d[0].palmUp > CONFIG.PALM_UP_MIN && hands3d[1].palmUp > CONFIG.PALM_UP_MIN);
 
   if (G.state === 'IDLE') {
-    if (sep < CONFIG.HOLD_DIST && palmOk) {
-      if (!G.holdSince) G.holdSince = now;
+    // CẦM = hai tay chụm gần nhau VÀ điểm giữa hai tay ở sát quả bóng.
+    // (Bản cũ đòi thêm lòng bàn tay ngửa + tay cách nhau <20cm nên tay đã
+    // chạm bóng mà bóng vẫn không theo — đã bỏ cổng ngửa tay, nới khoảng.)
+    const nearBall = midPoint.distanceTo(ball.position) < CONFIG.GRAB_RADIUS;
+    if (sep < CONFIG.HOLD_DIST && nearBall) {
+      if (!G.holdSince) { G.holdSince = now; showMsg('✊ Sắp cầm được…', 'Giữ yên hai tay quanh bóng một nhịp…', 0); }
       else if (now - G.holdSince >= CONFIG.HOLD_STABLE_MS) {
         G.state = 'HOLD';
         showMsg('✊ ĐÃ CẦM BÓNG!', 'Hất mạnh CẢ HAI TAY LÊN về phía rổ để ném!', 0);
@@ -755,8 +903,8 @@ function updateHandsLogic(now) {
       }
     } else {
       G.holdSince = 0;
-      if (sep < CONFIG.HOLD_DIST * 1.5 && !palmOk) showMsg('🖐️ Sắp được rồi…', 'NGỬA lòng bàn tay lên ôm dưới quả bóng nhé.', 0);
-      else showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai lòng bàn tay ngửa lên, áp sát nhau dưới bóng…', 0);
+      if (sep >= CONFIG.HOLD_DIST) showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai tay áp sát nhau ngay dưới quả bóng…', 0);
+      else showMsg('🏀 Dịch hai tay lại gần quả bóng', 'Tay đã chụm rồi — đưa tay tới chỗ bóng đang chờ nhé.', 0);
     }
   } else if (G.state === 'HOLD') {
     ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0)), 0.65);
@@ -806,6 +954,7 @@ function animate() {
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0 && G.state !== 'IDLE' && G.state !== 'HOLD') showMsg('', ''); }
   updateNet(dt);
+  updateCrowd(dt, t);
   // Camera: khẽ "thở" cho cảm giác người thật
   camera.position.set(CAM_POS.x + Math.sin(t * 0.6) * 0.012, CAM_POS.y + Math.sin(t * 0.83) * 0.010, CAM_POS.z);
   camera.lookAt(0, 2.35, BOARD_Z);
@@ -828,6 +977,7 @@ function animate() {
 const overlay = document.getElementById('overlay');
 async function begin(mode) {
   G.mode = mode;
+  crowdAudio.init();
   overlay.style.display = 'none';
   if (mode === 'cam') {
     showMsg('📷 Đang mở camera…', '', 0);
@@ -841,6 +991,7 @@ document.getElementById('btnStartCam').addEventListener('click', () => begin('ca
 document.getElementById('btnStartMouse').addEventListener('click', () => begin('mouse'));
 document.getElementById('btnRestart').addEventListener('click', () => { overlay.style.display = 'none'; if (G.mode === 'none') G.mode = 'mouse'; resetGame(); });
 document.getElementById('btnCam').addEventListener('click', async () => {
+  crowdAudio.init();
   if (camRunning) { stopCamera(); G.mode = 'mouse'; }
   else { G.mode = 'cam'; await startCamera(); }
 });
