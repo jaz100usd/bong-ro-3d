@@ -101,13 +101,13 @@ import { createCrowd } from './khan-gia.mjs';
 const CONFIG = {
   SHOTS: 10,
   HOLD_DIST: 0.62,        // khoảng cách 2 tâm tay (m) để coi là đang chụm quanh bóng
-                          // (ngưỡng THẬT còn được co giãn theo cỡ lòng bàn tay — xem holdDistEff)
+                          // (ngưỡng THẬT co giãn theo cỡ lòng bàn tay — xem grabDist/openDist)
   HOLD_STABLE_MS: 250,    // chụm ổn định bấy nhiêu ms thì CẦM
   GRAB_RADIUS: 0.85,      // điểm giữa 2 tay phải gần bóng trong bán kính này (m)
   REQUIRE_PALM_UP: false, // lòng bàn tay ngửa chỉ là gợi ý, KHÔNG chặn cầm bóng
   PALM_UP_MIN: 0.30,      // ngưỡng "ngửa" của lòng bàn tay (0..1)
   PALM_UP_SIGN: 1,        // đổi -1 nếu ngửa mà không nhận
-  RELEASE_SPEED: 2.8,     // vận tốc tay tối thiểu (m/s) để NÉM
+  RELEASE_SPEED: 2.0,     // vận tốc tay tối thiểu (m/s) để NÉM (hạ từ 2,8: động tác đẩy chậm mà chắc vẫn phải được tính là ném)
   SEP_MULT: 1.5,          // tách tay quá ngưỡng cầm*hệ số này = buông
   THROW_SCALE: 2.3,       // vận tốc bóng = vận tốc tay * hệ số (rổ xa hơn nên tăng lực)
   MAX_BALL_SPEED: 19,
@@ -365,83 +365,124 @@ function drawScoreboard() {
 /* ============================ BẢNG RỔ + VÀNH + LƯỚI ============================ */
 const boardGroup = new THREE.Group(); scene.add(boardGroup);
 {
-  // Cột + tay đỡ
+  // === RỔ THEO ẢNH THẬT THẦY GỬI — có CHIỀU SÂU, nhìn đẹp từ MỌI GÓC khi
+  // camera thay đổi: bảng trắng thân dày (kính + tấm lưng + khung viền dày),
+  // ô đích ĐEN nổi khối, vành đỏ gắn bằng giá đỡ có gân chéo, phía sau là
+  // tay đỡ kép + thanh giằng chéo như rổ treo tường thật. ===
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x24457e, roughness: 0.5, metalness: 0.4 });
   const pole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.9, 0.28), poleMat);
   pole.position.set(0, 1.95, BOARD_Z - 0.75); pole.castShadow = true; boardGroup.add(pole);
   const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 0.5),
     new THREE.MeshStandardMaterial({ color: 0x14418f, roughness: 0.9 }));
   pad.position.set(0, 0.75, BOARD_Z - 0.75); boardGroup.add(pad);
+  // Hai tay đỡ ngang (trên + dưới) nối cột với lưng bảng
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.8), poleMat);
   arm.position.set(0, 3.95, BOARD_Z - 0.38); boardGroup.add(arm);
-  // Mặt kính
+  const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.8), poleMat);
+  arm2.position.set(0, 3.05, BOARD_Z - 0.38); boardGroup.add(arm2);
+  // Thanh giằng chéo từ thân cột lên lưng bảng — chữ ký của rổ treo tường
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.06, 0.10), poleMat);
+  brace.position.set(0, 2.92, BOARD_Z - 0.41); brace.rotation.x = 0.72; brace.castShadow = true; boardGroup.add(brace);
+  // Tấm ốp sau lưng bảng, nơi các tay đỡ bắt vào
+  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.78, 0.05), poleMat);
+  backPlate.position.set(0, BOARD_Y - 0.1, BOARD_Z - 0.085); boardGroup.add(backPlate);
+  // Tấm lưng trắng: bảng có thân dày, nhìn từ sau hay từ bên vẫn ra hình bảng rổ
+  const backing = new THREE.Mesh(new THREE.BoxGeometry(BOARD_W + 0.06, BOARD_H + 0.06, 0.035),
+    new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.55 }));
+  backing.position.set(0, BOARD_Y, BOARD_Z - 0.045); backing.castShadow = true; boardGroup.add(backing);
+  // Mặt kính phía trước
   const glass = new THREE.Mesh(
     new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.05),
     new THREE.MeshPhysicalMaterial({ color: 0xcfe2f2, transparent: true, opacity: 0.38,
       roughness: 0.06, metalness: 0, envMapIntensity: 1.4, emissive: 0x1d2c44, emissiveIntensity: 0.5 })
   );
   glass.position.set(0, BOARD_Y, BOARD_Z); glass.castShadow = true; boardGroup.add(glass);
-  // Khung trắng + ô vuông đích đỏ
+  // Khung viền trắng DÀY bọc quanh mép — đọc được hình khối từ góc xiên
   const frameMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
   const mkBar = (w, h, x, y) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), frameMat);
-    b.position.set(x, y, BOARD_Z + 0.005); boardGroup.add(b);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.11), frameMat);
+    b.position.set(x, y, BOARD_Z - 0.01); b.castShadow = true; boardGroup.add(b);
   };
-  mkBar(BOARD_W, 0.06, 0, BOARD_Y + BOARD_H/2 - 0.03);
-  mkBar(BOARD_W, 0.06, 0, BOARD_Y - BOARD_H/2 + 0.03);
-  mkBar(0.06, BOARD_H, -BOARD_W/2 + 0.03, BOARD_Y);
-  mkBar(0.06, BOARD_H,  BOARD_W/2 - 0.03, BOARD_Y);
-  const sqMat = new THREE.MeshStandardMaterial({ color: 0xff5a2e, roughness: 0.4 });
+  mkBar(BOARD_W + 0.06, 0.09, 0, BOARD_Y + BOARD_H/2 - 0.015);
+  mkBar(BOARD_W + 0.06, 0.09, 0, BOARD_Y - BOARD_H/2 + 0.015);
+  mkBar(0.09, BOARD_H + 0.06, -BOARD_W/2 + 0.015, BOARD_Y);
+  mkBar(0.09, BOARD_H + 0.06,  BOARD_W/2 - 0.015, BOARD_Y);
+  // Ô vuông đích ĐEN nổi khối trên mặt kính (đúng ảnh rổ thật)
+  const sqMat = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.45 });
   const mkSq = (w, h, x, y) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.062), sqMat);
-    b.position.set(x, y, BOARD_Z + 0.006); boardGroup.add(b);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), sqMat);
+    b.position.set(x, y, BOARD_Z + 0.036); boardGroup.add(b);
   };
   mkSq(0.59, 0.045, 0, RIM_Y + 0.42); mkSq(0.59, 0.045, 0, RIM_Y + 0.03);
   mkSq(0.045, 0.43, -0.272, RIM_Y + 0.225); mkSq(0.045, 0.43, 0.272, RIM_Y + 0.225);
-  // Vành rổ
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(RIM_R, 0.02, 12, 36),
-    new THREE.MeshStandardMaterial({ color: 0xe8490f, roughness: 0.35, metalness: 0.65 })
-  );
+  // Vành rổ đỏ + giá đỡ có gân chéo kiểu breakaway
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd63a12, roughness: 0.35, metalness: 0.6 });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(RIM_R, 0.02, 12, 40), rimMat);
   rim.rotation.x = Math.PI/2;
   rim.position.copy(RIM); rim.castShadow = true; boardGroup.add(rim);
-  const mount = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.16), rim.material);
-  mount.position.set(0, RIM_Y - 0.02, BOARD_Z + 0.1); boardGroup.add(mount);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.15, 0.03), rimMat);
+  plate.position.set(0, RIM_Y - 0.03, BOARD_Z + 0.045); boardGroup.add(plate);
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.045, 0.24), rimMat);
+  bracket.position.set(0, RIM_Y - 0.035, BOARD_Z + 0.16); boardGroup.add(bracket);
+  const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.035), rimMat);
+  gusset.position.set(0, RIM_Y - 0.115, BOARD_Z + 0.115); gusset.rotation.x = 0.72; boardGroup.add(gusset);
 }
-/* Lưới: 12 sợi, 3 tầng — cập nhật hình học khi rung */
+/* Lưới 3D THẬT: sợi ỐNG hai màu như ảnh rổ thật (trắng ở trên, xanh ở
+   dưới), nhìn rõ từ mọi góc — bản cũ vẽ bằng đường thẳng 1px nên nhìn
+   nghiêng là lưới "biến mất". Các sợi được hợp nhất thành 2 khối (trắng /
+   xanh); rung lưới vẫn cập nhật theo từng đỉnh như trước. */
 const NET_TOP = RIM_Y - 0.02, NET_BOT = RIM_Y - 0.40, NET_COLS = 12;
-const netGeo = new THREE.BufferGeometry();
 const netBase = [];
+let netGeos = null;
+const netState = { amp: 0, t: 0 };
 {
-  const pos = [];
+  const whites = [], blues = [];
+  const V = (a, r, y) => new THREE.Vector3(RIM.x + Math.cos(a) * r, y, RIM.z + Math.sin(a) * r);
+  const tube = (arr, p1, p2) => {
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    const g = new THREE.CylinderGeometry(0.0062, 0.0062, len, 5, 1, true);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+    g.translate(p1.x, p1.y, p1.z);
+    arr.push(g);
+  };
   for (let i = 0; i < NET_COLS; i++) {
     const a1 = i / NET_COLS * Math.PI * 2, a2 = (i + 0.5) / NET_COLS * Math.PI * 2, a3 = (i + 1) / NET_COLS * Math.PI * 2;
-    const p = (a, r, y) => [RIM.x + Math.cos(a)*r, y, RIM.z + Math.sin(a)*r];
-    const A = p(a1, RIM_R - 0.01, NET_TOP), B = p(a2, RIM_R * 0.78, (NET_TOP + NET_BOT)/2), C = p(a3, RIM_R - 0.01, NET_TOP);
-    const D = p(a2, RIM_R * 0.62, NET_BOT), E = p(a1 + 0.0, RIM_R * 0.62, NET_BOT + 0.02);
-    pos.push(...A, ...B, ...B, ...D, ...B, ...C, ...B, ...E);
+    const A = V(a1, RIM_R - 0.01, NET_TOP), B = V(a2, RIM_R * 0.78, (NET_TOP + NET_BOT) / 2), C = V(a3, RIM_R - 0.01, NET_TOP);
+    const D = V(a2, RIM_R * 0.62, NET_BOT), E = V(a1, RIM_R * 0.62, NET_BOT + 0.02);
+    tube(whites, A, B); tube(whites, B, C);   // tầng trên: trắng
+    tube(blues, B, D); tube(blues, B, E);     // tầng dưới: xanh
   }
-  netBase.push(...pos);
-  netGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const ring = new THREE.TorusGeometry(RIM_R * 0.62, 0.0062, 5, 28);   // vòng khép miệng dưới của lưới
+  ring.rotateX(Math.PI / 2); ring.translate(RIM.x, NET_BOT + 0.01, RIM.z);
+  blues.push(ring);
+  const mkNet = (arr, color) => {
+    const g = mergeGeometries(arr);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    m.frustumCulled = false; scene.add(m);
+    return g;
+  };
+  const gW = mkNet(whites, 0xf4f6f8), gB = mkNet(blues, 0x3f74d6);
+  netGeos = [gW, gB];
+  netBase.push(gW.attributes.position.array.slice(), gB.attributes.position.array.slice());
 }
-const net = new THREE.LineSegments(netGeo,
-  new THREE.LineBasicMaterial({ color: 0xf4f6f8, transparent: true, opacity: 0.95 }));
-net.frustumCulled = false;
-scene.add(net);
-const netState = { amp: 0, t: 0 };
 function updateNet(dt) {
   netState.t += dt;
   netState.amp = Math.max(0, netState.amp - dt * 1.4);
-  const p = netGeo.attributes.position.array, A = netState.amp, T = netState.t;
-  for (let i = 0; i < p.length; i += 3) {
-    const bx = netBase[i], by = netBase[i+1], bz = netBase[i+2];
-    const depth = (NET_TOP - by) / (NET_TOP - NET_BOT);      // 0 ở miệng, 1 ở đáy
-    const sway = A * depth;
-    p[i]   = bx + Math.sin(T * 26 + by * 9) * 0.05 * sway + 0.02 * sway;
-    p[i+1] = by - 0.05 * sway * Math.abs(Math.sin(T * 20));
-    p[i+2] = bz + Math.cos(T * 22 + by * 7) * 0.05 * sway + 0.10 * sway;
+  const A = netState.amp, T = netState.t;
+  for (let k = 0; k < 2; k++) {
+    const p = netGeos[k].attributes.position.array, base = netBase[k];
+    for (let i = 0; i < p.length; i += 3) {
+      const bx = base[i], by = base[i+1], bz = base[i+2];
+      const depth = (NET_TOP - by) / (NET_TOP - NET_BOT);      // 0 ở miệng, 1 ở đáy
+      const sway = A * depth;
+      p[i]   = bx + Math.sin(T * 26 + by * 9) * 0.05 * sway + 0.02 * sway;
+      p[i+1] = by - 0.05 * sway * Math.abs(Math.sin(T * 20));
+      p[i+2] = bz + Math.cos(T * 22 + by * 7) * 0.05 * sway + 0.10 * sway;
+    }
+    netGeos[k].attributes.position.needsUpdate = true;
   }
-  netGeo.attributes.position.needsUpdate = true;
 }
 
 /* ============================ QUẢ BÓNG ============================ */
@@ -653,6 +694,31 @@ const sfx = {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
     n.connect(bp).connect(g).connect(C.destination); n.start(t); n.stop(t + 0.32);
   },
+  claps() {   // vỗ tay ăn mừng: chùm tiếng "bốp" ngắn ngẫu nhiên trong ~1 giây
+    const C = AC(); if (!C) return;
+    const t0 = C.currentTime;
+    for (let i = 0; i < 16; i++) {
+      const t = t0 + Math.random() * 1.1;
+      const n = C.createBufferSource(); n.buffer = noiseBuf(C);
+      const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1300;
+      const g = C.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05 + Math.random() * 0.10, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      n.connect(hp).connect(g).connect(C.destination); n.start(t); n.stop(t + 0.07);
+    }
+  },
+  gasp() {   // cả sân "Ồ..." lên khi bóng chạm vành suýt vào
+    const C = AC(); if (!C) return;
+    const t = C.currentTime;
+    const n = C.createBufferSource(); n.buffer = noiseBuf(C);
+    const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(760, t); bp.frequency.exponentialRampToValueAtTime(390, t + 0.38);
+    const g = C.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.15, t + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    n.connect(bp).connect(g).connect(C.destination); n.start(t); n.stop(t + 0.45);
+  },
   buzzer() {   // còi hết lượt kiểu nhà thi đấu (2 hài âm răng cưa qua lọc trầm)
     const C = AC(); if (!C) return;
     const t = C.currentTime;
@@ -704,6 +770,17 @@ const crowdAudio = {
       this.gain = C.createGain(); this.gain.gain.value = 0.10;
       src.connect(this.filter); this.filter.connect(this.gain); this.gain.connect(C.destination);
       src.start();
+      // Lớp "TIẾNG NGƯỜI" ồn ào: nhiễu qua dải tần giọng nói, âm lượng nhấp
+      // nhô ngẫu nhiên như đám đông đang trò chuyện — bản cũ chỉ có tiếng
+      // rì rào trầm nên nghe như tiếng gió/biển chứ không giống khán giả.
+      const bSrc = C.createBufferSource(); bSrc.buffer = buf; bSrc.loop = true; bSrc.playbackRate.value = 0.7;
+      const bFil = C.createBiquadFilter(); bFil.type = 'bandpass'; bFil.frequency.value = 800; bFil.Q.value = 0.5;
+      this.babble = C.createGain(); this.babble.gain.value = 0.035;
+      bSrc.connect(bFil); bFil.connect(this.babble); this.babble.connect(C.destination);
+      bSrc.start();
+      this._bab = setInterval(() => {
+        if (this.babble) this.babble.gain.setTargetAtTime(0.02 + Math.random() * 0.035, C.currentTime, 0.09);
+      }, 110);
       const lfo = C.createOscillator(); lfo.frequency.value = 0.13;
       const lfoG = C.createGain(); lfoG.gain.value = 0.03;
       lfo.connect(lfoG); lfoG.connect(this.gain.gain); lfo.start();
@@ -721,6 +798,7 @@ const crowdAudio = {
     this.filter.frequency.setValueAtTime(this.filter.frequency.value, t);
     this.filter.frequency.linearRampToValueAtTime(1500, t + 0.3);
     this.filter.frequency.linearRampToValueAtTime(700, t + 2.2);
+    sfx.claps();   // cả sân vỗ tay ăn mừng
   }
 };
 
@@ -790,6 +868,11 @@ function throwBall(v, form = false) {
   const vStar = denom > 0.5 ? Math.sqrt(CONFIG.GRAVITY * distX * distX / denom) * 1.08 : speed;
   _v2.copy(_v1).multiplyScalar(Math.cos(EL)); _v2.y = Math.sin(EL);
   G.vel.lerp(_v2.multiplyScalar(vStar), form ? 0.30 : CONFIG.AIM_ASSIST);
+  // SÀN LỰC NÉM: ai đã làm đủ động tác đẩy—thả thì bóng PHẢI bay tới được
+  // khu vực rổ — lực tay yếu được bù tới 80% lực mẫu; hướng lệch thì vẫn
+  // trượt như thường. Chặn đứng lỗi "ném đủ động tác mà bóng không bay".
+  const floorV = vStar * 0.8;
+  if (G.vel.length() < floorV) G.vel.setLength(floorV);
   G.spin = 10 + G.vel.length() * 0.6;   // xoáy ngược ~2–3 vòng/giây như kỹ thuật ném chuẩn
   G.state = 'FLY'; G.flightT = 0; G.scored = false;
   G.prevAbove = ball.position.y > RIM_Y;
@@ -810,7 +893,7 @@ for (let i = 0; i < 14; i++) {
    - Vành = vòng torus liền: bóng chạm trong/ngoài vành, lắc qua lại rồi vào
      hoặc văng ra đúng kiểu "rattle in / rattle out" ngoài đời
    - Mọi va chạm đều có ma sát tiếp tuyến + ăn theo độ xoáy của bóng      */
-let lastRimSnd = 0, lastBoardSnd = 0;
+let lastRimSnd = 0, lastBoardSnd = 0, lastGasp = 0;
 
 function collideBox(cx, cy, cz, hx, hy, hz, rest, fric, kind) {
   const p = ball.position, v = G.vel;
@@ -880,6 +963,7 @@ function collideRim() {
   const now = performance.now();
   if (now - lastRimSnd > 80 && Math.abs(vn) > 0.7) {
     lastRimSnd = now; sfx.clang(Math.abs(vn));   // tiếng "keng" vang của vành thép
+    if (now - lastGasp > 700) { lastGasp = now; sfx.gasp(); }   // khán giả "ồ" lên tiếc nuối
   }
 }
 
@@ -1043,11 +1127,12 @@ function updateHandsLogic(now) {
   const fresh = hands3d.map(H => H.seen);
   if (!fresh[0] || !fresh[1]) {
     if (G.state === 'HOLD') {
-      // Đang cầm mà mất tay khỏi khung hình = rơi bóng, mất lượt
-      G.state = 'FLY'; G.flightT = 0; G.scored = false;
-      G.vel.set(0, -0.5, 0);
-      G.shotsLeft--; refreshHud();
-      showMsg('😅 Mất tay — rơi bóng rồi!', 'Giữ cả hai tay trong khung hình khi đang cầm bóng nhé.', 2);
+      // Mất dấu tay chớp nhoáng (hai tay chồng lên nhau, tay che mặt, ánh
+      // sáng đổi...) KHÔNG phạt nữa: ân hạn 450 ms; quá ân hạn thì bóng nhẹ
+      // nhàng quay về chỗ chờ, KHÔNG mất lượt — hợp sân khấu ngày hội.
+      if (now - (G.lastBothSeen || 0) < 450) return;
+      G.state = 'IDLE';
+      showMsg('😅 Bóng tuột tay rồi', 'Không sao — chụm hai tay ôm lại quả bóng nhé.', 1.6);
       beep(180, 0.2, 0.1);
     } else if (G.state === 'IDLE' && !G.over) {
       showMsg('🖐️ Giơ CẢ HAI tay vào khung hình', 'Để hai bàn tay ôm lấy quả bóng…', 0);
@@ -1055,6 +1140,7 @@ function updateHandsLogic(now) {
     G.holdSince = 0; G.holdLastOk = 0;
     return;
   }
+  G.lastBothSeen = now;
   midPoint.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
   const sep = hands3d[0].center.distanceTo(hands3d[1].center);
   // Ngưỡng cầm CO GIÃN theo cỡ lòng bàn tay: ngồi xa camera thì bàn tay ảo
@@ -1062,31 +1148,35 @@ function updateHandsLogic(now) {
   // là một TỈ LỆ, không phải một con số cố định. (Ngưỡng cố định 0,32 m cũ
   // là lý do tay ôm đúng bóng mà game không nhận cầm.)
   const palmAvg = ((hands3d[0].palmLen || 0.5) + (hands3d[1].palmLen || 0.5)) / 2;
-  const holdDist = THREE.MathUtils.clamp(palmAvg * 1.55, 0.50, 0.95);
+  const openDist = THREE.MathUtils.clamp(palmAvg * 1.9, 0.70, 1.40);   // hai tay tách quá mức này = đã mở tay thả bóng
   G.hist.push({ p: midPoint.clone(), t: now });
   while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
   const palmOk = !CONFIG.REQUIRE_PALM_UP ||
     (hands3d[0].palmUp > CONFIG.PALM_UP_MIN && hands3d[1].palmUp > CONFIG.PALM_UP_MIN);
 
   if (G.state === 'IDLE') {
-    // CẦM = hai tay chụm quanh bóng (theo ngưỡng co giãn ở trên) VÀ điểm
-    // giữa hai tay ở sát quả bóng. Tay rung làm điều kiện chớp tắt thì cho
-    // phép hụt 180 ms không mất tiến trình (ân hạn) — giữ yên là cầm được.
-    const nearBall = midPoint.distanceTo(ball.position) < CONFIG.GRAB_RADIUS;
-    if (sep < holdDist && nearBall) {
+    // CẦM = CẢ HAI tay đều ở QUANH QUẢ BÓNG (mỗi bàn tay cách tâm bóng
+    // không quá grabDist, grabDist co giãn theo cỡ lòng bàn tay). Bỏ cách
+    // đo cũ "khoảng cách giữa hai tay": ôm một quả bóng TO thì hai tâm
+    // lòng tay vốn cách nhau rất xa, nên game mãi không nhận dù tay đã ôm
+    // đúng bóng — gốc rễ của lỗi "cầm mãi không được" thầy gặp.
+    const grabDist = THREE.MathUtils.clamp(palmAvg * 1.6, 0.62, 1.15);
+    const d1 = hands3d[0].center.distanceTo(ball.position);
+    const d2 = hands3d[1].center.distanceTo(ball.position);
+    if (d1 < grabDist && d2 < grabDist) {
       G.holdLastOk = now;
       if (!G.holdSince) { G.holdSince = now; showMsg('✊ Sắp cầm được…', 'Giữ yên hai tay quanh bóng một nhịp…', 0); }
       else if (now - G.holdSince >= CONFIG.HOLD_STABLE_MS) {
         G.state = 'HOLD';
         G.holdEntryY = midPoint.y; G.dipMinY = midPoint.y;
-        G.dipped = false; G.peakSpeed = 0; G.peakV.set(0, 0, 0);
+        G.dipped = false; G.peakSpeed = 0; G.peakV.set(0, 0, 0); G.lift = 0;
         showMsg('✊ ĐÃ CẦM BÓNG!', 'Như vận động viên: NHÚN xuống lấy đà → ĐẨY hai tay lên → THẢ TAY ở điểm cao nhất!', 0);
         beep(660, 0.07, 0.08);
       }
     } else if (!G.holdSince || now - (G.holdLastOk || 0) > 180) {
       G.holdSince = 0;
-      if (sep >= holdDist) showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai tay áp sát nhau ngay dưới quả bóng…', 0);
-      else showMsg('🏀 Dịch hai tay lại gần quả bóng', 'Tay đã chụm rồi — đưa tay tới chỗ bóng đang chờ nhé.', 0);
+      if (d1 >= grabDist && d2 >= grabDist) showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Đưa cả hai bàn tay ôm quanh quả bóng…', 0);
+      else showMsg('🏀 Đưa nốt tay kia ôm lấy bóng', 'Một tay đã gần bóng rồi — đưa tay còn lại vào ôm cùng nhé.', 0);
     }
   } else if (G.state === 'HOLD') {
     // Bóng nằm giữa hai tay nhưng LỆCH VỀ PHÍA CAMERA 0,30 m: kích thước
@@ -1102,24 +1192,30 @@ function updateHandsLogic(now) {
       beep(740, 0.06, 0.07);
     }
     // 2) Ghi lại đỉnh tốc độ đẩy lên (hướng lên/trước) để thả bóng đúng đỉnh
-    if ((v.y > 0.30 || v.z < -0.40) && speed > G.peakSpeed) {
+    if ((v.y > 0.20 || v.z < -0.30) && speed > G.peakSpeed) {
       G.peakSpeed = speed; G.peakV.copy(v);
     }
+    G.lift = Math.max(G.lift || 0, midPoint.y - G.dipMinY);   // bóng đã được NHẤC lên bao nhiêu so với đáy nhún
     // 3) THẢ TAY Ở ĐIỂM CAO NHẤT: tay đã đẩy đủ nhanh rồi chậm lại = điểm thả
     //    của vận động viên -> bóng rời tay bằng vận tốc đỉnh đã ghi.
-    if (G.peakSpeed > CONFIG.RELEASE_SPEED && speed < G.peakSpeed * 0.55 && G.peakV.y > 0.30) {
+    if (G.peakSpeed > CONFIG.RELEASE_SPEED && speed < G.peakSpeed * 0.62 && G.peakV.y > 0.20) {
       throwBall(G.peakV.clone().multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
     }
-    // 4) Hất mạnh trực tiếp (dự phòng) hoặc tách tay
-    else if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.35 || v.z < -0.55)) {
+    // 4) Hất mạnh trực tiếp (dự phòng)
+    else if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.25 || v.z < -0.45)) {
       throwBall(v.multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
-    } else if (sep > holdDist * CONFIG.SEP_MULT) {
-      if (speed > 1.6) throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
-      else {   // buông tay nhẹ = rơi bóng, mất lượt
-        G.state = 'FLY'; G.flightT = 0; G.scored = false;
-        G.vel.copy(v.multiplyScalar(0.5));
-        G.shotsLeft--; refreshHud();
-        showMsg('😅 Rơi bóng rồi!', 'Giữ hai tay chụm chắc hơn nhé.', 1.2);
+    }
+    // 5) MỞ TAY: bóng đã được NHẤC lên hoặc đã có đà đẩy → mở tay = THẢ
+    //    BÓNG NÉM (đây là cách thả tự nhiên của người chơi lớn tuổi: đẩy
+    //    chậm mà chắc rồi xòe tay). Chưa nhấc lên chút nào → chỉ là buông,
+    //    bóng về chỗ chờ, KHÔNG mất lượt.
+    else if (sep > openDist) {
+      if ((G.lift || 0) > 0.18 || G.peakSpeed > 1.2) {
+        const pv = G.peakV.lengthSq() > v.lengthSq() ? G.peakV.clone() : v.clone();
+        throwBall(pv.multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
+      } else {
+        G.state = 'IDLE';
+        showMsg('😅 Bóng chưa lên tay', 'Ôm bóng rồi NHẤC lên một chút, sau đó mới mở tay thả nhé.', 1.4);
       }
     }
   }
