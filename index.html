@@ -107,9 +107,9 @@ const CONFIG = {
   PALM_UP_SIGN: 1,        // đổi -1 nếu ngửa mà không nhận
   RELEASE_SPEED: 2.8,     // vận tốc tay tối thiểu (m/s) để NÉM
   SEP_MULT: 1.7,          // tách tay quá HOLD_DIST*hệ số này = buông
-  THROW_SCALE: 2.0,       // vận tốc bóng = vận tốc tay * hệ số
-  MAX_BALL_SPEED: 16,
-  AIM_ASSIST: 0.16,       // tỉ lệ bẻ hướng về tâm rổ khi ném
+  THROW_SCALE: 2.3,       // vận tốc bóng = vận tốc tay * hệ số (rổ xa hơn nên tăng lực)
+  MAX_BALL_SPEED: 19,
+  AIM_ASSIST: 0.20,       // tỉ lệ bẻ hướng về tâm rổ khi ném
   GRAVITY: 9.8,
   RESTITUTION: 0.75,      // nảy sàn
   BOARD_RESTITUTION: 0.6,
@@ -126,9 +126,9 @@ const CONFIG = {
 /* ----- Hằng số sân (mét, đúng tỉ lệ thật) ----- */
 const BALL_R = 0.12;
 const RIM_Y = 3.05;                 // chiều cao vành rổ thật
-const RIM_R = 0.2286;               // bán kính vành (đường kính 45,7 cm)
-const BOARD_W = 1.83, BOARD_H = 1.07, BOARD_Y = 3.45, BOARD_Z = -3.60; // mặt bảng
-const RIM = new THREE.Vector3(0, RIM_Y, BOARD_Z + 0.381);              // tâm vành
+const RIM_R = 0.27;                 // vành phóng to (đường kính 54 cm) — xa mà vẫn rõ, dễ vào
+const BOARD_W = 2.30, BOARD_H = 1.35, BOARD_Y = 3.58, BOARD_Z = -5.10; // bảng to, lùi xa hơn
+const RIM = new THREE.Vector3(0, RIM_Y, BOARD_Z + 0.51);               // tâm vành
 const SPAWN = new THREE.Vector3(0, 1.30, 1.55);                        // bóng chờ trước mặt
 const CAM_POS = new THREE.Vector3(0, 1.66, 3.55);
 
@@ -145,7 +145,7 @@ document.getElementById('scene').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d1526);
-scene.fog = new THREE.Fog(0x0d1526, 16, 34);
+scene.fog = new THREE.Fog(0x0d1526, 18, 42);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
@@ -210,13 +210,13 @@ function courtTexture() {
   g.strokeRect(mx(-5.1), mz(-7.6), sx(10.2), sz(14.2));                    // biên sân
   // Khu vực sơn (paint) dưới rổ — xanh đội nhà
   g.fillStyle = 'rgba(24,80,180,0.55)';
-  g.fillRect(mx(-2.45), mz(-4.75), sx(4.9), sz(4.55));
-  g.strokeRect(mx(-2.45), mz(-4.75), sx(4.9), sz(4.55));
+  g.fillRect(mx(-2.45), mz(-6.35), sx(4.9), sz(6.15));
+  g.strokeRect(mx(-2.45), mz(-6.35), sx(4.9), sz(6.15));
   g.beginPath(); g.arc(mx(0), mz(-0.2), sx(1.8), 0, Math.PI*2); g.stroke(); // vòng ném phạt
-  // Vạch 3 điểm: cung bán kính 6,75 m quanh điểm chiếu của vành (0, -3.22)
+  // Vạch 3 điểm: cung bán kính 6,75 m quanh điểm chiếu của vành
   g.beginPath(); g.arc(mx(0), mz(RIM.z), sx(6.75), Math.PI*0.14, Math.PI*0.86, false); g.stroke();
-  g.beginPath(); g.moveTo(mx(-4.9), mz(-7.6)); g.lineTo(mx(-4.9), mz(-1.15)); g.stroke();
-  g.beginPath(); g.moveTo(mx( 4.9), mz(-7.6)); g.lineTo(mx( 4.9), mz(-1.15)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-4.9), mz(-7.6)); g.lineTo(mx(-4.9), mz(0.05)); g.stroke();
+  g.beginPath(); g.moveTo(mx( 4.9), mz(-7.6)); g.lineTo(mx( 4.9), mz(0.05)); g.stroke();
   // Vòng tròn giữa sân (sau lưng người chơi)
   g.beginPath(); g.arc(mx(0), mz(4.6), sx(1.8), 0, Math.PI*2); g.stroke();
   // Chữ trên sân
@@ -267,15 +267,35 @@ function crowdTexture() {
     const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d + 0.4), darkMat);
     base.position.set(x, 0.25, z); base.rotation.y = ry; scene.add(base);
   }
-  stand(17, 3.4, 1.2, 0, 2.4, -9.6, 0);            // sau lưng bảng rổ
+  stand(17, 3.4, 1.2, 0, 2.4, -11.0, 0);           // sau lưng bảng rổ (lùi sâu — phòng rộng hơn)
   stand(17, 3.4, 1.2, 0, 2.4, 9.2, 0);             // sau lưng người chơi
   stand(1.2, 3.4, 20, -8.6, 2.4, 0, 0);            // hai bên
   stand(1.2, 3.4, 20, 8.6, 2.4, 0, 0);
   // Cụm đèn pha gắn trên nóc khán đài (không dùng cột đứng lơ lửng)
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, emissive: 0xfff2cc, emissiveIntensity: 1.5 });
-  [[-3.8, 4.55, -9.3], [3.8, 4.55, -9.3], [-8.35, 4.55, 0], [8.35, 4.55, 0]].forEach(([x, y, z]) => {
+  [[-3.8, 4.45, -10.8], [3.8, 4.45, -10.8], [-8.35, 4.55, 0], [8.35, 4.55, 0]].forEach(([x, y, z]) => {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.16), lampMat);
     lamp.position.set(x, y, z); lamp.lookAt(0, 0.8, -1); scene.add(lamp);
+  });
+  // Trần nhà + dầm + dãy đèn dài: khép kín căn phòng, mắt đọc được chiều sâu
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x0a1020, roughness: 1 });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 30), ceilMat);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 8.6, -1); scene.add(ceil);
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x16203a, roughness: 1 });
+  [-9, -4.5, 0, 4.5].forEach(z => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(19, 0.28, 0.35), beamMat);
+    beam.position.set(0, 8.35, z); scene.add(beam);
+  });
+  const stripMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, emissive: 0xfff3d0, emissiveIntensity: 1.8 });
+  [-6.5, -2, 2.5].forEach(z => {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(7, 0.07, 0.55), stripMat);
+    strip.position.set(0, 8.18, z); scene.add(strip);
+  });
+  // Dải đèn đứng hai bên tường — các vạch sáng lùi dần tạo cảm giác xa gần
+  const sideStripMat = new THREE.MeshStandardMaterial({ color: 0x1c2f52, emissive: 0x6fb7ff, emissiveIntensity: 1.1 });
+  for (const sx2 of [-1, 1]) [-8, -4, 0, 4].forEach(z => {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 2.4), sideStripMat);
+    s.position.set(sx2 * 9.25, 4.7, z); scene.add(s);
   });
 }
 /* ================= KHÁN GIẢ 3D (instancing — hàng ghế đầu) =================
@@ -292,7 +312,7 @@ const crowd = { energy: 0.25, list: [], dummy: new THREE.Object3D() };
   }
   // Khán đài sau rổ: 2 hàng × 14 người
   for (let r = 0; r < 2; r++) {
-    const y = 0.55 + r * 0.92, z = -8.45 - r * 0.42;
+    const y = 0.55 + r * 0.92, z = -9.85 - r * 0.42;
     stepRow(16.4, 0, y, z + 0.18, 0);
     for (let i = 0; i < 14; i++) seats.push({ x: -7.3 + i * 1.12 + (r % 2) * 0.3, y, z, ry: 0 });
   }
@@ -387,10 +407,10 @@ function drawScoreboard() {
     new THREE.PlaneGeometry(4.2, 1.31),
     new THREE.MeshBasicMaterial({ map: boardTex })
   );
-  sb.position.set(0, 6.45, -8.9); scene.add(sb);
+  sb.position.set(0, 6.6, -10.4); scene.add(sb);
   const sbBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.45, 0.18),
     new THREE.MeshStandardMaterial({ color: 0x141c30, roughness: 0.8 }));
-  sbBack.position.set(0, 6.45, -9.02); scene.add(sbBack);
+  sbBack.position.set(0, 6.6, -10.52); scene.add(sbBack);
 }
 
 /* ============================ BẢNG RỔ + VÀNH + LƯỚI ============================ */
@@ -404,12 +424,12 @@ const boardGroup = new THREE.Group(); scene.add(boardGroup);
     new THREE.MeshStandardMaterial({ color: 0x14418f, roughness: 0.9 }));
   pad.position.set(0, 0.75, BOARD_Z - 0.75); boardGroup.add(pad);
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.8), poleMat);
-  arm.position.set(0, 3.78, BOARD_Z - 0.38); boardGroup.add(arm);
+  arm.position.set(0, 3.95, BOARD_Z - 0.38); boardGroup.add(arm);
   // Mặt kính
   const glass = new THREE.Mesh(
     new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.05),
     new THREE.MeshPhysicalMaterial({ color: 0xcfe2f2, transparent: true, opacity: 0.38,
-      roughness: 0.06, metalness: 0, envMapIntensity: 1.4 })
+      roughness: 0.06, metalness: 0, envMapIntensity: 1.4, emissive: 0x1d2c44, emissiveIntensity: 0.5 })
   );
   glass.position.set(0, BOARD_Y, BOARD_Z); glass.castShadow = true; boardGroup.add(glass);
   // Khung trắng + ô vuông đích đỏ
@@ -597,6 +617,9 @@ const G = {
   score: 0, shotsLeft: CONFIG.SHOTS,
   vel: new THREE.Vector3(),
   holdSince: 0, waitT: 0, flightT: 0, stillT: 0,
+  // Theo dõi FORM NÉM như vận động viên: nhún lấy đà -> đẩy lên -> thả tay ở đỉnh
+  holdEntryY: 0, dipMinY: 0, dipped: false,
+  peakSpeed: 0, peakV: new THREE.Vector3(),
   hist: [],                 // lịch sử điểm giữa 2 tay {p, t}
   prevAbove: false, scored: false,
   mode: 'none',             // none | cam | mouse
@@ -701,17 +724,17 @@ function handVelocity() {
   return last.p.clone().sub(ref.p).divideScalar(dt);
 }
 
-function throwBall(v) {
+function throwBall(v, form = false) {
   G.vel.copy(v);
   if (G.vel.length() > CONFIG.MAX_BALL_SPEED) G.vel.setLength(CONFIG.MAX_BALL_SPEED);
-  // Hỗ trợ ngắm nhẹ về tâm rổ
+  // Hỗ trợ ngắm về tâm rổ — ném ĐÚNG FORM (có nhún lấy đà) được hỗ trợ mạnh hơn
   _v1.copy(RIM).sub(ball.position).normalize();
-  G.vel.lerp(_v1.multiplyScalar(G.vel.length()), CONFIG.AIM_ASSIST);
+  G.vel.lerp(_v1.multiplyScalar(G.vel.length()), form ? 0.30 : CONFIG.AIM_ASSIST);
   G.state = 'FLY'; G.flightT = 0; G.scored = false;
   G.prevAbove = ball.position.y > RIM_Y;
   G.shotsLeft--; refreshHud();
-  showMsg('🚀 ĐÃ NÉM!', '', 0.7);
-  beep(520, 0.08, 0.08);
+  if (form) { showMsg('🌟 NÉM ĐÚNG FORM!', 'Nhún — đẩy — thả tay ở điểm cao nhất. Như vận động viên thật!', 1.1); beep(880, 0.09, 0.09); }
+  else { showMsg('🚀 ĐÃ NÉM!', '', 0.7); beep(520, 0.08, 0.08); }
 }
 
 /* ============================ VẬT LÝ BÓNG ============================ */
@@ -898,7 +921,9 @@ function updateHandsLogic(now) {
       if (!G.holdSince) { G.holdSince = now; showMsg('✊ Sắp cầm được…', 'Giữ yên hai tay quanh bóng một nhịp…', 0); }
       else if (now - G.holdSince >= CONFIG.HOLD_STABLE_MS) {
         G.state = 'HOLD';
-        showMsg('✊ ĐÃ CẦM BÓNG!', 'Hất mạnh CẢ HAI TAY LÊN về phía rổ để ném!', 0);
+        G.holdEntryY = midPoint.y; G.dipMinY = midPoint.y;
+        G.dipped = false; G.peakSpeed = 0; G.peakV.set(0, 0, 0);
+        showMsg('✊ ĐÃ CẦM BÓNG!', 'Như vận động viên: NHÚN xuống lấy đà → ĐẨY hai tay lên → THẢ TAY ở điểm cao nhất!', 0);
         beep(660, 0.07, 0.08);
       }
     } else {
@@ -909,8 +934,25 @@ function updateHandsLogic(now) {
   } else if (G.state === 'HOLD') {
     ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0)), 0.65);
     const v = handVelocity(), speed = v.length();
-    if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.35 || v.z < -0.55)) {
-      throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
+    // 1) NHÚN LẤY ĐÀ: hai tay đưa bóng hạ xuống rõ rệt so với lúc mới cầm
+    if (midPoint.y < G.dipMinY) G.dipMinY = midPoint.y;
+    if (!G.dipped && (G.holdEntryY - G.dipMinY) > 0.055 && midPoint.y <= G.dipMinY + 0.01) {
+      G.dipped = true;
+      showMsg('👍 Đúng rồi — đã lấy đà!', 'Giờ ĐẨY mạnh hai tay LÊN và thả tay ở điểm cao nhất!', 0);
+      beep(740, 0.06, 0.07);
+    }
+    // 2) Ghi lại đỉnh tốc độ đẩy lên (hướng lên/trước) để thả bóng đúng đỉnh
+    if ((v.y > 0.30 || v.z < -0.40) && speed > G.peakSpeed) {
+      G.peakSpeed = speed; G.peakV.copy(v);
+    }
+    // 3) THẢ TAY Ở ĐIỂM CAO NHẤT: tay đã đẩy đủ nhanh rồi chậm lại = điểm thả
+    //    của vận động viên -> bóng rời tay bằng vận tốc đỉnh đã ghi.
+    if (G.peakSpeed > CONFIG.RELEASE_SPEED && speed < G.peakSpeed * 0.55 && G.peakV.y > 0.30) {
+      throwBall(G.peakV.clone().multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
+    }
+    // 4) Hất mạnh trực tiếp (dự phòng) hoặc tách tay
+    else if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.35 || v.z < -0.55)) {
+      throwBall(v.multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
     } else if (sep > CONFIG.HOLD_DIST * CONFIG.SEP_MULT) {
       if (speed > 1.6) throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
       else {   // buông tay nhẹ = rơi bóng, mất lượt
@@ -929,6 +971,10 @@ const debugEl = document.getElementById('debug');
 let dbgOn = new URLSearchParams(location.search).has('debug');
 addEventListener('keydown', e => { if (e.key === 'd' || e.key === 'D') { dbgOn = !dbgOn; debugEl.style.display = dbgOn ? 'block' : 'none'; } });
 let fpsCount = 0, fpsT = 0, fps = 0;
+/* Trạng thái camera truyền hình */
+let camTrack = 0;
+const camLook = new THREE.Vector3(0, 2.35, BOARD_Z);
+const _camAim = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
@@ -946,7 +992,7 @@ function animate() {
     ball.position.set(SPAWN.x, SPAWN.y + Math.sin(t * 2.1) * 0.035, SPAWN.z);
     ball.rotation.y += dt * 0.6;
   }
-  if (G.state === 'FLY') ball.rotation.x -= dt * 3;
+  if (G.state === 'FLY') ball.rotation.x += dt * (5 + G.vel.length() * 0.4); // xoáy ngược (backspin) như cú ném thật
   stepBall(dt);
   if (G.state === 'WAIT' && !G.over) {
     G.waitT += dt;
@@ -955,9 +1001,28 @@ function animate() {
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0 && G.state !== 'IDLE' && G.state !== 'HOLD') showMsg('', ''); }
   updateNet(dt);
   updateCrowd(dt, t);
-  // Camera: khẽ "thở" cho cảm giác người thật
-  camera.position.set(CAM_POS.x + Math.sin(t * 0.6) * 0.012, CAM_POS.y + Math.sin(t * 0.83) * 0.010, CAM_POS.z);
-  camera.lookAt(0, 2.35, BOARD_Z);
+  /* Camera kiểu TRUYỀN HÌNH trực tiếp:
+     - Bình thường: góc người chơi, khẽ "thở" như người thật cầm máy.
+     - Bóng đang bay: lia máy bám theo bóng, đẩy máy tới + zoom dần về rổ.
+     - Vào rổ: zoom dồn thêm một nhịp (punch) rồi nhả về góc thường. */
+  const flying = (G.state === 'FLY');
+  camTrack += ((flying ? 1 : 0) - camTrack) * Math.min(1, dt * (flying ? 3.4 : 1.8));
+  const punch = Math.max(0, crowd.energy - 0.25) * 5;
+  const targetFov = 62 - 11 * camTrack - punch;
+  if (Math.abs(camera.fov - targetFov) > 0.02) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
+    camera.updateProjectionMatrix();
+  }
+  camera.position.set(
+    CAM_POS.x + Math.sin(t * 0.6) * 0.012 + ball.position.x * 0.16 * camTrack,
+    CAM_POS.y + Math.sin(t * 0.83) * 0.010 + 0.07 * camTrack,
+    CAM_POS.z - 0.38 * camTrack);
+  _camAim.set(0, 2.35, BOARD_Z);
+  if (camTrack > 0.01) {
+    _camAim.lerpVectors(_camAim, _v1.copy(ball.position).multiplyScalar(0.62).addScaledVector(RIM, 0.38), camTrack);
+  }
+  camLook.lerp(_camAim, 1 - Math.exp(-dt * (flying ? 7 : 3.5)));
+  camera.lookAt(camLook);
 
   fpsCount++; fpsT += dt;
   if (fpsT >= 0.5) { fps = Math.round(fpsCount / fpsT); fpsCount = 0; fpsT = 0; }
