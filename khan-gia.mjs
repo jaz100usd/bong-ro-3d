@@ -14,15 +14,15 @@ import { createKidAsset } from './kid-factory.mjs';
 /* 12 mẫu khán giả — đổi figure/age/build/màu là ra người khác hẳn */
 export const MAU_KHAN_GIA = [
   { ten: 'ong-gia',        figure: 'masculine', age: 'old',   build: 1.04, coat: '#5a4a3a', denim: '#3c4148', skin: '#d9a877', hair: '#d9d9d9', cap: '#6b4a2f' },
-  { ten: 'ba-gia',         figure: 'feminine',  age: 'old',   build: 1.00, coat: '#7a4a5e', denim: '#4a3a44', skin: '#e0aa80', hair: '#e8e8e8', cap: '#8c5a6e' },
+  { ten: 'ba-gia',         figure: 'feminine',  age: 'old',   build: 1.00, coat: '#7a4a5e', denim: '#4a3a44', skin: '#d9a06f', hair: '#e8e8e8', cap: '#8c5a6e' },
   { ten: 'chu-trung-nien', figure: 'masculine', age: 'adult', build: 1.16, coat: '#31517d', denim: '#2e3a4a', skin: '#c98d64', hair: '#2b2118', cap: '#27405f' },
-  { ten: 'co-trung-nien',  figure: 'feminine',  age: 'adult', build: 1.05, coat: '#a03a4a', denim: '#503a4a', skin: '#e8b48c', hair: '#3a2317', cap: '#7d2e3c' },
+  { ten: 'co-trung-nien',  figure: 'feminine',  age: 'adult', build: 1.05, coat: '#a03a4a', denim: '#503a4a', skin: '#dda06f', hair: '#3a2317', cap: '#7d2e3c' },
   { ten: 'anh-thanh-nien', figure: 'masculine', age: 'adult', build: 0.98, coat: '#c23b2e', denim: '#31435f', skin: '#e0ac82', hair: '#191410', cap: '#a02c20' },
-  { ten: 'chi-thanh-nien', figure: 'feminine',  age: 'adult', build: 0.94, coat: '#e0a51c', denim: '#5f3143', skin: '#f2c79b', hair: '#241407', cap: '#b57f14' },
-  { ten: 'thieu-nien-nam', figure: 'masculine', age: 'teen',  build: 0.92, coat: '#3f9e58', denim: '#31435f', skin: '#e8b48c', hair: '#191410', cap: '#2e7d46' },
-  { ten: 'thieu-nien-nu',  figure: 'feminine',  age: 'teen',  build: 0.90, coat: '#2aa7a0', denim: '#43355f', skin: '#f2c79b', hair: '#2b1a10', cap: '#1f7d78' },
-  { ten: 'be-trai',        figure: 'masculine', age: 'kid',   build: 0.95, coat: '#2e5fc2', denim: '#ae9e78', skin: '#f2c79b', hair: '#3a2317', cap: '#274fa0' },
-  { ten: 'be-gai',         figure: 'feminine',  age: 'kid',   build: 0.95, coat: '#d4699e', denim: '#8c5a7d', skin: '#f7cfa5', hair: '#4a2c14', cap: '#b03a78' },
+  { ten: 'chi-thanh-nien', figure: 'feminine',  age: 'adult', build: 0.94, coat: '#e0a51c', denim: '#5f3143', skin: '#e3aa7c', hair: '#241407', cap: '#b57f14' },
+  { ten: 'thieu-nien-nam', figure: 'masculine', age: 'teen',  build: 0.92, coat: '#3f9e58', denim: '#31435f', skin: '#dda06f', hair: '#191410', cap: '#2e7d46' },
+  { ten: 'thieu-nien-nu',  figure: 'feminine',  age: 'teen',  build: 0.90, coat: '#2aa7a0', denim: '#43355f', skin: '#e3aa7c', hair: '#2b1a10', cap: '#1f7d78' },
+  { ten: 'be-trai',        figure: 'masculine', age: 'kid',   build: 0.95, coat: '#2e5fc2', denim: '#ae9e78', skin: '#e8b184', hair: '#3a2317', cap: '#274fa0' },
+  { ten: 'be-gai',         figure: 'feminine',  age: 'kid',   build: 0.95, coat: '#d4699e', denim: '#8c5a7d', skin: '#eeb98d', hair: '#4a2c14', cap: '#b03a78' },
   { ten: 'anh-hai',        figure: 'masculine', age: 'teen',  build: 1.00, coat: '#e6e1d8', denim: '#31435f', skin: '#c98d64', hair: '#0f0d0b', cap: '#c9c2b4' },
   { ten: 'chi-hai',        figure: 'feminine',  age: 'adult', build: 1.00, coat: '#7a4a9e', denim: '#31435f', skin: '#e0ac82', hair: '#191410', cap: '#5e357d' },
 ];
@@ -80,35 +80,43 @@ function applyPose(sp, dt, t, energy) {
   swing(sp, 'Spine', 'x', 0.10 + Math.sin(t * 1.4 + ph) * 0.018);   // thở nhẹ
   swing(sp, 'Spine1', 'x', 0.05);
 
+  // LƯU Ý XƯƠNG: tư thế gốc của nhân vật là chữ T (hai tay dang ngang).
+  // Tay buông xuống tự nhiên = vai xoay z: trái -1.22 / phải +1.22 (đã đo
+  // kiểm chứng bằng test). Gập cẳng tay ra trước (tay đặt lên đùi) = xoay
+  // quanh trục y: trái -0.82 / phải +0.82. Giơ tay cổ vũ = z: trái +2.3.
   if (sp.mode === 'cheer') {
     // CỔ VŨ: hai tay giơ cao vẫy so le, đầu ngẩng, người nhún theo năng lượng
     const w = Math.sin(t * sp.speed * 2.4 + ph);
-    swing(sp, 'LeftArm', 'z', 2.35 + w * 0.38);
-    swing(sp, 'RightArm', 'z', -2.35 + w * 0.38);
-    swing(sp, 'LeftForeArm', 'x', -0.30 + w * 0.15);
-    swing(sp, 'RightForeArm', 'x', -0.30 - w * 0.15);
-    swing(sp, 'Head', 'x', -0.12);
+    swing(sp, 'LeftArm', 'z', 2.30 + w * 0.35);
+    swing(sp, 'RightArm', 'z', -2.30 + w * 0.35);
+    swing(sp, 'LeftForeArm', 'y', -0.30 + w * 0.22);
+    swing(sp, 'RightForeArm', 'y', 0.30 - w * 0.22);
+    swing(sp, 'Head', 'x', -0.06);
     swing(sp, 'Spine', 'x', -0.05);
     sp.grp.position.y = sp.baseY + Math.abs(Math.sin(t * sp.speed * 1.7 + ph)) * 0.055 * (0.4 + E);
   } else if (sp.mode === 'chat') {
-    // TRÒ CHUYỆN: quay đầu + hơi nghiêng người về phía bạn bên cạnh, một tay ra hiệu
+    // TRÒ CHUYỆN: tay buông tự nhiên, quay đầu + nghiêng người về phía bạn
+    // bên cạnh, cẳng tay phía đó ra hiệu qua lại
     const s = sp.chatSide;
     swing(sp, 'Head', 'y', s * (0.48 + Math.sin(t * 0.9 + ph) * 0.07));
-    swing(sp, 'Head', 'x', Math.sin(t * 2.3 + ph) * 0.055);        // gật gật khi nói
+    swing(sp, 'Head', 'x', 0.06 + Math.sin(t * 2.3 + ph) * 0.055);  // gật gật khi nói
     swing(sp, 'Hips', 'y', s * 0.13);
-    swing(sp, 'LeftArm', 'z', 0.14);
-    swing(sp, 'RightArm', 'z', -0.14);
-    if (s > 0) swing(sp, 'RightForeArm', 'x', -0.55 + Math.sin(t * 3.1 + ph) * 0.20);
-    else swing(sp, 'LeftForeArm', 'x', -0.55 + Math.sin(t * 3.1 + ph) * 0.20);
+    swing(sp, 'LeftArm', 'z', -1.22);
+    swing(sp, 'RightArm', 'z', 1.22);
+    swing(sp, 'LeftForeArm', 'y', -0.82);
+    swing(sp, 'RightForeArm', 'y', 0.82);
+    if (s > 0) swing(sp, 'RightForeArm', 'y', 0.82 + Math.sin(t * 3.1 + ph) * 0.30);
+    else swing(sp, 'LeftForeArm', 'y', -0.82 - Math.sin(t * 3.1 + ph) * 0.30);
     sp.grp.position.y = sp.baseY;
   } else {
-    // NGỒI XEM: tay để trên đùi, thỉnh thoảng ngó quanh
-    swing(sp, 'LeftArm', 'z', 0.14);
-    swing(sp, 'RightArm', 'z', -0.14);
-    swing(sp, 'LeftForeArm', 'x', -0.38);
-    swing(sp, 'RightForeArm', 'x', -0.38);
+    // NGỒI XEM: hai tay BUÔNG XUỐNG tự nhiên, cẳng tay đặt lên đùi,
+    // đầu hơi cúi nhìn xuống sân, thỉnh thoảng ngó quanh
+    swing(sp, 'LeftArm', 'z', -1.22 + Math.sin(t * 0.9 + ph) * 0.03);
+    swing(sp, 'RightArm', 'z', 1.22 - Math.sin(t * 0.9 + ph) * 0.03);
+    swing(sp, 'LeftForeArm', 'y', -0.82 + Math.sin(t * 0.7 + ph) * 0.05);
+    swing(sp, 'RightForeArm', 'y', 0.82 - Math.sin(t * 0.7 + ph) * 0.05);
     swing(sp, 'Head', 'y', Math.sin(t * 0.23 + ph) * 0.20);
-    swing(sp, 'Head', 'x', -0.03 + Math.sin(t * 0.5 + ph) * 0.03);
+    swing(sp, 'Head', 'x', 0.10 + Math.sin(t * 0.5 + ph) * 0.03);
     sp.grp.position.y = sp.baseY;
   }
 }
