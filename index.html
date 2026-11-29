@@ -1598,9 +1598,10 @@ function animate() {
     _lookT.copy(camera.position).add(_v3.setFromSpherical(sph));
     camera.lookAt(_lookT);
   } else camera.lookAt(camLook);
-  // CAMERA TOUR MO MAN (v18): vao game va ca khi bam CHOI LAI, camera luot
-  // CHAM mot luot quanh san — tu goc can ro, sang phai, vong ra sau, sang
-  // trai — roi ve vi tri choi. Cham man hinh / cam bong la dung tour ngay.
+  // CAMERA TOUR MO MAN (v18; v23 chinh keyframe giua): vao game va ca khi
+  // bam CHOI LAI, camera luot CHAM mot luot quanh san — tu goc can ro, sang
+  // phai, lia nguoc ve vach giua san (thay ro moc vi tri 6), sang trai — roi
+  // ve vi tri choi. Cham man hinh / cam bong la dung tour ngay.
   if (tourT > 0) {
     tourT -= dt;
     if (tourT <= 0) crowdAudio.stopLong();   // het tour: tat nen vo tay dai
@@ -1635,7 +1636,7 @@ let tourT = 0; const TOUR_LEN = 9;
 const TOUR_KEYS = [
   { p: [2.6, 3.3, -1.6], l: [0, 3.05, -4.59] },
   { p: [7.6, 4.4, 0.6], l: [0, 1.7, -2.4] },
-  { p: [0, 5.6, 8.2], l: [0, 1.4, -3.2] },
+  { p: [3.4, 3.4, 3.2], l: [0, 0.75, 7.75] },   // v23: nhin nguoc ve vach giua san — thay ro moc VI TRI 6
   { p: [-7.4, 4.6, 1.8], l: [0, 1.8, -2.6] },
   { p: [CAM_POS.x, CAM_POS.y, CAM_POS.z], l: [0, 2.35, BOARD_Z] }
 ];
