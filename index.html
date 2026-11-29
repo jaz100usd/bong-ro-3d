@@ -15,10 +15,11 @@
   #scoreBox small { display:block; font-size:clamp(12px,1.8vw,16px); font-weight:600; opacity:.85; }
   #ballsBox { top:14px; right:16px; font-size:clamp(20px,3.4vw,32px); font-weight:800; text-align:right; }
   #ballsBox small { display:block; font-size:clamp(12px,1.8vw,16px); font-weight:600; opacity:.85; }
-  #msg { top:12%; left:50%; transform:translateX(-50%); width:min(92vw,760px); text-align:center;
-         font-size:clamp(22px,4.2vw,40px); font-weight:800; line-height:1.25; transition:opacity .25s; }
-  #submsg { top:calc(12% + 3.2em); left:50%; transform:translateX(-50%); width:min(92vw,700px); text-align:center;
-         font-size:clamp(14px,2.4vw,21px); font-weight:600; opacity:.92; }
+  #msgWrap { position:fixed; top:66px; left:50%; transform:translateX(-50%); z-index:10;
+    width:min(94vw,780px); display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  #msg { position:static; text-align:center; font-size:clamp(21px,3.8vw,34px); font-weight:800; line-height:1.25; transition:opacity .25s; }
+  #submsg { position:static; text-align:center; font-size:clamp(14px,2.3vw,20px); font-weight:600; }
+  #msg:not(:empty), #submsg:not(:empty) { background:rgba(6,10,24,.66); padding:8px 20px; border-radius:999px; }
 
   #camPreview { position:fixed; right:12px; bottom:12px; width:min(24vw,190px); aspect-ratio:4/3; object-fit:cover;
     border-radius:14px; border:3px solid rgba(255,255,255,.75); transform:scaleX(-1); z-index:9; background:#111;
@@ -51,8 +52,10 @@
 
 <div class="hud" id="scoreBox">ĐIỂM: 0<small>Mỗi rổ = 2 điểm</small></div>
 <div class="hud" id="ballsBox">🏀 10<small>số bóng còn lại</small></div>
-<div class="hud" id="msg"></div>
-<div class="hud" id="submsg"></div>
+<div id="msgWrap">
+  <div class="hud" id="msg"></div>
+  <div class="hud" id="submsg"></div>
+</div>
 <video id="camPreview" playsinline muted></video>
 <div id="btnRow">
   <button class="gbtn ghost" id="btnCam">📷 Bật camera</button>
@@ -262,13 +265,11 @@ function crowdTexture() {
   stand(17, 3.4, 1.2, 0, 2.4, 9.2, 0);             // sau lưng người chơi
   stand(1.2, 3.4, 20, -8.6, 2.4, 0, 0);            // hai bên
   stand(1.2, 3.4, 20, 8.6, 2.4, 0, 0);
-  // Cụm đèn pha (phát sáng) ở 4 góc cao
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cc, emissiveIntensity: 2.2 });
-  [[-7.5, -8.5], [7.5, -8.5], [-7.5, 8], [7.5, 8]].forEach(([x, z]) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 7.4), darkMat);
-    pole.position.set(x, 3.7, z); scene.add(pole);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.18), lampMat);
-    lamp.position.set(x, 7.5, z); lamp.lookAt(0, 1, -1); scene.add(lamp);
+  // Cụm đèn pha gắn trên nóc khán đài (không dùng cột đứng lơ lửng)
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, emissive: 0xfff2cc, emissiveIntensity: 1.5 });
+  [[-3.8, 4.55, -9.3], [3.8, 4.55, -9.3], [-8.35, 4.55, 0], [8.35, 4.55, 0]].forEach(([x, y, z]) => {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.16), lampMat);
+    lamp.position.set(x, y, z); lamp.lookAt(0, 0.8, -1); scene.add(lamp);
   });
 }
 /* Bảng điểm điện tử treo trên cao sau rổ */
@@ -291,13 +292,13 @@ function drawScoreboard() {
 }
 {
   const sb = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.6, 1.44),
+    new THREE.PlaneGeometry(4.2, 1.31),
     new THREE.MeshBasicMaterial({ map: boardTex })
   );
-  sb.position.set(0, 5.6, -6.4); scene.add(sb);
-  const sbBack = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.6, 0.18),
+  sb.position.set(0, 6.45, -8.9); scene.add(sb);
+  const sbBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.45, 0.18),
     new THREE.MeshStandardMaterial({ color: 0x141c30, roughness: 0.8 }));
-  sbBack.position.set(0, 5.6, -6.52); scene.add(sbBack);
+  sbBack.position.set(0, 6.45, -9.02); scene.add(sbBack);
 }
 
 /* ============================ BẢNG RỔ + VÀNH + LƯỚI ============================ */
@@ -315,7 +316,7 @@ const boardGroup = new THREE.Group(); scene.add(boardGroup);
   // Mặt kính
   const glass = new THREE.Mesh(
     new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.05),
-    new THREE.MeshPhysicalMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.30,
+    new THREE.MeshPhysicalMaterial({ color: 0xcfe2f2, transparent: true, opacity: 0.38,
       roughness: 0.06, metalness: 0, envMapIntensity: 1.4 })
   );
   glass.position.set(0, BOARD_Y, BOARD_Z); glass.castShadow = true; boardGroup.add(glass);
