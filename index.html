@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Bóng Rổ Không Chạm 3D — MokoStar Studio</title>
+<title>Bóng Rổ Không Chạm 3D</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html,body { width:100%; height:100%; overflow:hidden; background:#0b1020; font-family:'Segoe UI', Arial, sans-serif; }
@@ -76,7 +76,7 @@
     </div>
     <button class="gbtn big" id="btnStartCam">📷 Bắt đầu — Dùng camera</button>
     <button class="gbtn big ghost" id="btnStartMouse">🖱️ Chơi bằng chuột</button>
-    <div class="note">Chế độ camera: hình ảnh chỉ xử lý ngay trên máy của bạn để nhận diện bàn tay, không gửi đi đâu.<br>MokoStar Studio — Lớp học không chạm KV1</div>
+    <div class="note">Chế độ camera: hình ảnh chỉ xử lý ngay trên máy của bạn để nhận diện bàn tay, không gửi đi đâu.</div>
   </div>
 </div>
 
@@ -112,8 +112,8 @@ const CONFIG = {
   AIM_ASSIST: 0.20,       // tỉ lệ bẻ hướng về tâm rổ khi ném
   GRAVITY: 9.8,
   RESTITUTION: 0.75,      // nảy sàn
-  BOARD_RESTITUTION: 0.6,
-  RIM_RESTITUTION: 0.45,
+  BOARD_RESTITUTION: 0.55, // bảng kính khá "chết" — bóng đập vào mất gần nửa đà
+  RIM_RESTITUTION: 0.5,    // vành thép nảy vừa
   FLOOR_FRICTION: 0.9,
   HAND_X_SCALE: 3.4,      // mét cho toàn bề ngang khung hình camera
   HAND_Y_RANGE: 2.7,      // mét cho toàn bề dọc khung hình camera
@@ -222,7 +222,7 @@ function courtTexture() {
   // Chữ trên sân
   g.fillStyle = 'rgba(255,255,255,0.30)';
   g.font = '900 64px Arial'; g.textAlign = 'center';
-  g.fillText('MOKO ARENA', mx(0), mz(2.2));
+  g.fillText('SÂN BÓNG RỔ', mx(0), mz(2.2));
 
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -395,7 +395,7 @@ function drawScoreboard() {
   g.strokeStyle = '#ffb52e'; g.lineWidth = 8; g.strokeRect(10, 10, 1004, 300);
   g.textAlign = 'center';
   g.fillStyle = '#ffd94d'; g.font = '900 92px Arial';
-  g.fillText('MOKO ARENA', 512, 108);
+  g.fillText('BẢNG ĐIỂM', 512, 108);
   g.fillStyle = '#ffffff'; g.font = '800 84px Arial';
   g.fillText('ĐIỂM  ' + G.score, 300, 238);
   g.fillStyle = '#7fd4ff'; g.font = '800 84px Arial';
@@ -620,6 +620,7 @@ const G = {
   // Theo dõi FORM NÉM như vận động viên: nhún lấy đà -> đẩy lên -> thả tay ở đỉnh
   holdEntryY: 0, dipMinY: 0, dipped: false,
   peakSpeed: 0, peakV: new THREE.Vector3(),
+  spin: 0,                  // xoáy ngược của bóng (rad/s) — quyết định độ "mềm" khi chạm
   hist: [],                 // lịch sử điểm giữa 2 tay {p, t}
   prevAbove: false, scored: false,
   mode: 'none',             // none | cam | mouse
@@ -693,7 +694,7 @@ function beep(freq, dur, vol = 0.15) {
 
 function newBall() {
   ball.position.copy(SPAWN);
-  G.vel.set(0, 0, 0);
+  G.vel.set(0, 0, 0); G.spin = 0;
   G.state = 'IDLE'; G.scored = false; G.flightT = 0; G.stillT = 0;
   G.prevAbove = ball.position.y > RIM_Y;
   if (G.shotsLeft <= 0) { endRound(); return; }
@@ -730,6 +731,7 @@ function throwBall(v, form = false) {
   // Hỗ trợ ngắm về tâm rổ — ném ĐÚNG FORM (có nhún lấy đà) được hỗ trợ mạnh hơn
   _v1.copy(RIM).sub(ball.position).normalize();
   G.vel.lerp(_v1.multiplyScalar(G.vel.length()), form ? 0.30 : CONFIG.AIM_ASSIST);
+  G.spin = 8 + G.vel.length() * 0.45;   // thả tay đúng form = xoáy ngược mạnh, bóng bay "mềm"
   G.state = 'FLY'; G.flightT = 0; G.scored = false;
   G.prevAbove = ball.position.y > RIM_Y;
   G.shotsLeft--; refreshHud();
@@ -743,57 +745,137 @@ for (let i = 0; i < 14; i++) {
   const a = i / 14 * Math.PI * 2;
   RIM_POINTS.push(new THREE.Vector3(RIM.x + Math.cos(a)*RIM_R, RIM_Y, RIM.z + Math.sin(a)*RIM_R));
 }
+/* ================= VẬT LÝ KIỂU THẬT (bước nhỏ 240 Hz) =================
+   - Trọng lực + lực Magnus của xoáy ngược (bóng bay "nổi", rơi mềm vào rổ)
+   - Bảng/cột/tay đỡ = va chạm cầu–hộp đủ mọi mặt: đập bảng là DỘI ra như thật
+   - Vành = vòng torus liền: bóng chạm trong/ngoài vành, lắc qua lại rồi vào
+     hoặc văng ra đúng kiểu "rattle in / rattle out" ngoài đời
+   - Mọi va chạm đều có ma sát tiếp tuyến + ăn theo độ xoáy của bóng      */
+let lastRimSnd = 0, lastBoardSnd = 0;
+
+function collideBox(cx, cy, cz, hx, hy, hz, rest, fric, kind) {
+  const p = ball.position, v = G.vel;
+  const qx = Math.max(cx - hx, Math.min(p.x, cx + hx));
+  const qy = Math.max(cy - hy, Math.min(p.y, cy + hy));
+  const qz = Math.max(cz - hz, Math.min(p.z, cz + hz));
+  let dx = p.x - qx, dy = p.y - qy, dz = p.z - qz;
+  const d2 = dx * dx + dy * dy + dz * dz;
+  if (d2 > BALL_R * BALL_R) return;
+  let d = Math.sqrt(d2);
+  if (d < 1e-5) {   // tâm bóng lọt hẳn vào hộp: đẩy ra theo trục gần nhất
+    const ox = hx - Math.abs(p.x - cx), oy = hy - Math.abs(p.y - cy), oz = hz - Math.abs(p.z - cz);
+    dx = 0; dy = 0; dz = 0;
+    if (ox < oy && ox < oz) { dx = Math.sign(p.x - cx) || 1; p.x = cx + dx * (hx + BALL_R); }
+    else if (oy < oz) { dy = Math.sign(p.y - cy) || 1; p.y = cy + dy * (hy + BALL_R); }
+    else { dz = Math.sign(p.z - cz) || 1; p.z = cz + dz * (hz + BALL_R); }
+  } else {
+    dx /= d; dy /= d; dz /= d;
+    p.x = qx + dx * BALL_R; p.y = qy + dy * BALL_R; p.z = qz + dz * BALL_R;
+  }
+  const vn = v.x * dx + v.y * dy + v.z * dz;
+  if (vn >= 0) return;
+  v.x -= (1 + rest) * vn * dx; v.y -= (1 + rest) * vn * dy; v.z -= (1 + rest) * vn * dz;
+  const vn2 = v.x * dx + v.y * dy + v.z * dz;   // ma sát tiếp tuyến
+  v.x = vn2 * dx + (v.x - vn2 * dx) * fric;
+  v.y = vn2 * dy + (v.y - vn2 * dy) * fric;
+  v.z = vn2 * dz + (v.z - vn2 * dz) * fric;
+  G.spin *= 0.85;
+  const now = performance.now();
+  if (kind === 'board' && now - lastBoardSnd > 90 && Math.abs(vn) > 0.7) {
+    lastBoardSnd = now; beep(125, 0.08, Math.min(0.18, 0.05 + Math.abs(vn) * 0.014)); // tiếng "bốp" trầm của bảng kính
+  } else if (kind === 'pole' && now - lastBoardSnd > 90 && Math.abs(vn) > 0.7) {
+    lastBoardSnd = now; beep(210, 0.05, 0.08);
+  }
+}
+
+function collideRim() {
+  const p = ball.position, v = G.vel;
+  const ang = Math.atan2(p.z - RIM.z, p.x - RIM.x);
+  const qx = RIM.x + Math.cos(ang) * RIM_R, qz = RIM.z + Math.sin(ang) * RIM_R;
+  let dx = p.x - qx, dy = p.y - RIM_Y, dz = p.z - qz;
+  const min = BALL_R + 0.02;   // bán kính ống vành 2 cm
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d >= min || d < 1e-5) return;
+  dx /= d; dy /= d; dz /= d;
+  p.x = qx + dx * min; p.y = RIM_Y + dy * min; p.z = qz + dz * min;
+  const vn = v.x * dx + v.y * dy + v.z * dz;
+  if (vn >= 0) return;
+  v.x -= (1 + CONFIG.RIM_RESTITUTION) * vn * dx;
+  v.y -= (1 + CONFIG.RIM_RESTITUTION) * vn * dy;
+  v.z -= (1 + CONFIG.RIM_RESTITUTION) * vn * dz;
+  const vn2 = v.x * dx + v.y * dy + v.z * dz;   // vành giữ bóng lại một chút
+  v.x = vn2 * dx + (v.x - vn2 * dx) * 0.94;
+  v.y = vn2 * dy + (v.y - vn2 * dy) * 0.94;
+  v.z = vn2 * dz + (v.z - vn2 * dz) * 0.94;
+  G.spin *= 0.8;
+  netState.amp = Math.max(netState.amp, 0.3);
+  const now = performance.now();
+  if (now - lastRimSnd > 80 && Math.abs(vn) > 0.7) {
+    lastRimSnd = now; beep(1250, 0.05, 0.05); setTimeout(() => beep(1860, 0.03, 0.03), 12); // tiếng "keng" của vành thép
+  }
+}
+
 function stepBall(dt) {
   if (G.state !== 'FLY') return;
   G.flightT += dt;
   const p = ball.position, v = G.vel;
-  v.y -= CONFIG.GRAVITY * dt;
-  p.addScaledVector(v, dt);
-  // Sàn
-  if (p.y < BALL_R) {
-    p.y = BALL_R;
-    if (v.y < 0) { v.y = -v.y * CONFIG.RESTITUTION; v.x *= CONFIG.FLOOR_FRICTION; v.z *= CONFIG.FLOOR_FRICTION; if (Math.abs(v.y) > 1.2) beep(140, 0.06, 0.06); }
-    v.x -= v.x * Math.min(1, 1.4 * dt); v.z -= v.z * Math.min(1, 1.4 * dt);
-    if (Math.abs(v.y) < 0.4) v.y = 0;
-  }
-  // Mặt bảng (hộp kính): chỉ mặt trước
-  if (Math.abs(p.x) < BOARD_W/2 + BALL_R && p.y > BOARD_Y - BOARD_H/2 - BALL_R && p.y < BOARD_Y + BOARD_H/2 + BALL_R) {
-    const face = BOARD_Z + 0.025 + BALL_R;
-    if (p.z > BOARD_Z - 0.2 && p.z < face && v.z < 0) { p.z = face; v.z = -v.z * CONFIG.BOARD_RESTITUTION; beep(300, 0.05, 0.07); }
-  }
-  // Vành: 14 điểm cầu quanh vành
-  for (const rp of RIM_POINTS) {
-    _v1.subVectors(p, rp);
-    const d = _v1.length(), min = BALL_R + 0.02;
-    if (d > 0.0001 && d < min) {
-      _v1.normalize();
-      p.copy(rp).addScaledVector(_v1, min);
-      const vn = v.dot(_v1);
-      if (vn < 0) { v.addScaledVector(_v1, -vn * (1 + CONFIG.RIM_RESTITUTION)); beep(700, 0.04, 0.05); }
+  const SUB = Math.max(1, Math.min(16, Math.ceil(dt / (1 / 240))));
+  const h = dt / SUB;
+  for (let s = 0; s < SUB; s++) {
+    v.y -= CONFIG.GRAVITY * h;
+    // Magnus: xoáy ngược nâng bóng lên, bay xa mà rơi vẫn mềm
+    v.y += -0.0045 * G.spin * v.z * h;
+    v.z +=  0.0045 * G.spin * v.y * h;
+    v.multiplyScalar(1 - 0.05 * h);            // cản gió rất nhẹ
+    G.spin *= (1 - 0.10 * h);
+    p.addScaledVector(v, h);
+    // Sàn: nảy + ma sát, xoáy ngược làm bóng "giật" ngược về phía người ném
+    if (p.y < BALL_R) {
+      p.y = BALL_R;
+      if (v.y < 0) {
+        v.y = -v.y * CONFIG.RESTITUTION;
+        v.x *= CONFIG.FLOOR_FRICTION; v.z *= CONFIG.FLOOR_FRICTION;
+        v.z -= (v.z - G.spin * BALL_R) * 0.10;
+        G.spin *= 0.72;
+        if (Math.abs(v.y) > 1.2) beep(140, 0.06, 0.06);
+      }
+      v.x -= v.x * Math.min(1, 1.4 * h); v.z -= v.z * Math.min(1, 1.4 * h);
+      if (Math.abs(v.y) < 0.4) v.y = 0;
     }
-  }
-  // Cột đỡ (gần đúng bằng hộp)
-  if (Math.abs(p.x) < 0.3 && p.y < 3.9 && Math.abs(p.z - (BOARD_Z - 0.75)) < 0.3 + BALL_R && v.z < 0) {
-    p.z = BOARD_Z - 0.75 + 0.3 + BALL_R; v.z = -v.z * 0.5;
-  }
-  // GHI ĐIỂM: bóng đi qua mặt phẳng vành từ trên xuống, gần tâm
-  const above = p.y > RIM_Y;
-  if (G.prevAbove && !above && v.y < 0 && !G.scored) {
-    const dx = p.x - RIM.x, dz = p.z - RIM.z;
-    if (Math.hypot(dx, dz) < RIM_R - 0.055) {
-      G.scored = true; G.score += 2; refreshHud();
-      netState.amp = 1; crowd.energy = 1; crowdAudio.cheer();
-      v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
-      p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
-      showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
-      beep(880, 0.15, 0.14); setTimeout(() => beep(1174, 0.22, 0.12), 110);
+    // Bảng kính (hộp đủ 6 mặt) — cột đỡ — tay đỡ vành
+    collideBox(0, BOARD_Y, BOARD_Z, BOARD_W / 2, BOARD_H / 2, 0.025, CONFIG.BOARD_RESTITUTION, 0.94, 'board');
+    collideBox(0, 1.95, BOARD_Z - 0.75, 0.19, 1.95, 0.19, 0.5, 0.95, 'pole');
+    collideBox(0, RIM_Y - 0.06, BOARD_Z + 0.13, 0.06, 0.05, 0.11, 0.5, 0.95, 'pole'); // giá đỡ vành: chỉ từ bảng tới mép sau vành, nằm dưới mặt vành
+    // Vành torus liền
+    collideRim();
+    // Vùng lưới: bóng đang rơi trong họng rổ bị lưới ghìm và kéo vào giữa
+    if (v.y < 0 && p.y < RIM_Y + 0.02 && p.y > NET_BOT - 0.12) {
+      const rdx = p.x - RIM.x, rdz = p.z - RIM.z;
+      if (rdx * rdx + rdz * rdz < RIM_R * RIM_R * 0.8) {
+        v.x += (RIM.x - p.x) * 2.4 * h; v.z += (RIM.z - p.z) * 2.4 * h;
+        v.x *= (1 - 2.2 * h); v.z *= (1 - 2.2 * h);
+        netState.amp = Math.max(netState.amp, 0.55);
+      }
     }
+    // GHI ĐIỂM: qua mặt phẳng vành từ trên xuống, gần tâm (kiểm từng bước nhỏ)
+    const above = p.y > RIM_Y;
+    if (G.prevAbove && !above && v.y < 0 && !G.scored) {
+      const dx = p.x - RIM.x, dz = p.z - RIM.z;
+      if (Math.hypot(dx, dz) < RIM_R - 0.055) {
+        G.scored = true; G.score += 2; refreshHud();
+        netState.amp = 1; crowd.energy = 1; crowdAudio.cheer();
+        v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
+        p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
+        showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
+        beep(880, 0.15, 0.14); setTimeout(() => beep(1174, 0.22, 0.12), 110);
+      }
+    }
+    G.prevAbove = above;
   }
-  G.prevAbove = above;
   // Kết thúc lượt bay: bóng chậm hẳn hoặc quá lâu / bay xa
   const slow = v.lengthSq() < 0.09 && p.y <= BALL_R + 0.01;
   if (slow) G.stillT += dt; else G.stillT = 0;
-  if (G.stillT > 0.7 || G.flightT > 5 || p.z < -12 || p.z > 12 || Math.abs(p.x) > 12) {
+  if (G.stillT > 0.7 || G.flightT > 5 || p.z < -13 || p.z > 13 || Math.abs(p.x) > 13) {
     G.state = 'WAIT'; G.waitT = 0;
     if (!G.scored && G.flightT > 0.5) showMsg('😅 Trượt rồi!', 'Cầm chắc hơn, hất tay dứt khoát về phía rổ nhé.', 1.4);
   }
@@ -992,7 +1074,7 @@ function animate() {
     ball.position.set(SPAWN.x, SPAWN.y + Math.sin(t * 2.1) * 0.035, SPAWN.z);
     ball.rotation.y += dt * 0.6;
   }
-  if (G.state === 'FLY') ball.rotation.x += dt * (5 + G.vel.length() * 0.4); // xoáy ngược (backspin) như cú ném thật
+  if (G.state === 'FLY') ball.rotation.x += dt * G.spin; // hình ảnh xoáy khớp đúng độ xoáy vật lý
   stepBall(dt);
   if (G.state === 'WAIT' && !G.over) {
     G.waitT += dt;
