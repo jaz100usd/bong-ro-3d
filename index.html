@@ -75,7 +75,6 @@
       💡 Ngồi cách camera 0,5–1 m, đủ sáng, giơ tay trong khung hình.
     </div>
     <button class="gbtn big" id="btnStartCam">📷 Bắt đầu — Dùng camera</button>
-    <button class="gbtn big ghost" id="btnStartMouse">🖱️ Chơi bằng chuột</button>
     <div class="note">Chế độ camera: hình ảnh chỉ xử lý ngay trên máy của bạn để nhận diện bàn tay, không gửi đi đâu.</div>
   </div>
 </div>
@@ -614,7 +613,7 @@ const G = {
   spin: 0,                  // xoáy ngược của bóng (rad/s) — quyết định độ "mềm" khi chạm
   hist: [],                 // lịch sử điểm giữa 2 tay {p, t}
   prevAbove: false, scored: false,
-  mode: 'none',             // none | cam | mouse
+  mode: 'none',             // none | cam (CHỈ chơi bằng tay ảo qua camera — thầy chốt bỏ hẳn chế độ chuột)
   over: false
 };
 const msgEl = document.getElementById('msg');
@@ -1092,7 +1091,7 @@ async function startCamera() {
     })();
     return true;
   } catch (e) {
-    showMsg('⚠️ Không mở được camera', 'Kiểm tra quyền camera của trình duyệt, hoặc chơi bằng chuột.', 3);
+    showMsg('⚠️ Không mở được camera', 'Kiểm tra quyền camera của trình duyệt rồi bấm Bắt đầu lại nhé.', 3);
     return false;
   }
 }
@@ -1103,34 +1102,6 @@ function stopCamera() {
   hands3d.forEach(H => { H.seen = false; H.grp.visible = false; });
   document.getElementById('btnCam').textContent = '📷 Bật camera';
 }
-
-/* ============================ CHẾ ĐỘ CHUỘT (dự phòng) ============================ */
-const mouse = { down: false, p: new THREE.Vector3().copy(SPAWN) };
-function pointerWorld(e) {
-  return new THREE.Vector3(
-    (e.clientX / innerWidth - 0.5) * 4.8,
-    (1 - e.clientY / innerHeight) * 3.1 + 0.15,
-    CONFIG.HAND_Z_BASE);
-}
-renderer.domElement.addEventListener('pointerdown', e => {
-  if (G.mode !== 'mouse' || G.over) return;
-  mouse.down = true; mouse.p.copy(pointerWorld(e));
-  G.hist = [];
-  if (G.state === 'IDLE') { G.state = 'HOLD'; showMsg('✊ ĐÃ CẦM BÓNG!', 'Kéo lên rồi THẢ chuột thật nhanh để ném!', 0); }
-});
-addEventListener('pointermove', e => {
-  if (G.mode !== 'mouse' || !mouse.down) return;
-  mouse.p.copy(pointerWorld(e));
-});
-addEventListener('pointerup', () => {
-  if (G.mode !== 'mouse' || !mouse.down) return;
-  mouse.down = false;
-  if (G.state === 'HOLD') {
-    const v = handVelocity().multiplyScalar(CONFIG.THROW_SCALE * 1.15);
-    if (v.length() > 1.6) throwBall(v);
-    else { G.state = 'FLY'; G.vel.copy(v.multiplyScalar(0.4)); G.shotsLeft--; refreshHud(); showMsg('😅 Rơi bóng rồi!', 'Thả chuột nhanh tay hơn nhé.', 1.2); }
-  }
-});
 
 /* ============================ LOGIC CẦM / NÉM MỖI KHUNG HÌNH ============================ */
 const midPoint = new THREE.Vector3();
@@ -1254,16 +1225,11 @@ function animate() {
   const t = clock.elapsedTime;
 
   updateHandsLogic(now);
-  if (G.mode === 'mouse' && G.state === 'HOLD') {
-    ball.position.lerp(mouse.p, 0.6);
-    G.hist.push({ p: ball.position.clone(), t: now });
-    while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
-  }
   if (G.state === 'IDLE') {   // bóng chờ: lơ lửng nhẹ; hai tay tiến lại gần
     // thì bóng TỰ LẠI GẦN TAY (nam châm nhẹ) và nhích về phía camera cho
     // trông to — người chơi thấy bóng "đáp lại" tay mình, dễ cầm hơn hẳn.
     let tx = SPAWN.x, ty = SPAWN.y + Math.sin(t * 2.1) * 0.035, tz = SPAWN.z;
-    if (G.mode !== 'mouse' && hands3d[0].seen && hands3d[1].seen) {
+    if (hands3d[0].seen && hands3d[1].seen) {
       _v1.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
       if (_v1.distanceTo(ball.position) < 1.25) { tx = _v1.x; ty = _v1.y + 0.08; tz = _v1.z - 0.05; }
     }
@@ -1337,26 +1303,22 @@ function animate() {
 
 /* ============================ NÚT BẤM / KHỞI ĐỘNG ============================ */
 const overlay = document.getElementById('overlay');
-async function begin(mode) {
-  G.mode = mode;
+async function begin() {
+  G.mode = 'cam';
   crowdAudio.init();
   sfx.whistle();   // còi trọng tài mở màn
   overlay.style.display = 'none';
-  if (mode === 'cam') {
-    showMsg('📷 Đang mở camera…', '', 0);
-    const ok = await startCamera();
-    if (!ok) G.mode = 'mouse';
-  }
+  showMsg('📷 Đang mở camera…', '', 0);
+  const ok = await startCamera();
+  if (!ok) { overlay.style.display = 'flex'; return; }   // không có camera thì quay về màn hình bắt đầu — game chỉ chơi bằng tay ảo
   resetGame();
-  if (G.mode === 'mouse') showMsg('🖱️ Nhấn giữ chuột vào bóng, kéo lên rồi thả để ném', '', 3);
 }
-document.getElementById('btnStartCam').addEventListener('click', () => begin('cam'));
-document.getElementById('btnStartMouse').addEventListener('click', () => begin('mouse'));
-document.getElementById('btnRestart').addEventListener('click', () => { crowdAudio.init(); overlay.style.display = 'none'; if (G.mode === 'none') G.mode = 'mouse'; resetGame(); });
+document.getElementById('btnStartCam').addEventListener('click', () => begin());
+document.getElementById('btnRestart').addEventListener('click', async () => { crowdAudio.init(); overlay.style.display = 'none'; G.mode = 'cam'; if (!camRunning) await startCamera(); resetGame(); });
 addEventListener('pointerdown', () => crowdAudio.init(), { once: true });   // mở khóa âm thanh ngay lần chạm đầu tiên
 document.getElementById('btnCam').addEventListener('click', async () => {
   crowdAudio.init();
-  if (camRunning) { stopCamera(); G.mode = 'mouse'; }
+  if (camRunning) { stopCamera(); showMsg('📷 Camera đang tắt', 'Bấm nút 📷 ở góc phải để bật lại camera.', 2.5); }
   else { G.mode = 'cam'; await startCamera(); }
 });
 
@@ -1366,7 +1328,7 @@ animate();
 
 /* Tự kiểm tra khi mở bằng ?test=1: thả bóng thẳng xuống rổ, kỳ vọng +2 điểm */
 if (new URLSearchParams(location.search).has('test')) {
-  G.mode = 'mouse'; overlay.style.display = 'none'; resetGame();
+  G.mode = 'cam'; overlay.style.display = 'none'; resetGame();
   setTimeout(() => {
     ball.position.set(RIM.x, RIM_Y + 0.5, RIM.z);
     G.vel.set(0, -0.6, 0); G.state = 'FLY'; G.flightT = 0; G.scored = false; G.prevAbove = true;
