@@ -100,14 +100,15 @@ import { createCrowd } from './khan-gia.mjs';
    ===================================================================== */
 const CONFIG = {
   SHOTS: 10,
-  HOLD_DIST: 0.32,        // khoảng cách 2 tâm tay (m) để coi là đang chụm quanh bóng
-  HOLD_STABLE_MS: 300,    // chụm ổn định bấy nhiêu ms thì CẦM
-  GRAB_RADIUS: 0.55,      // điểm giữa 2 tay phải gần bóng trong bán kính này (m)
+  HOLD_DIST: 0.62,        // khoảng cách 2 tâm tay (m) để coi là đang chụm quanh bóng
+                          // (ngưỡng THẬT còn được co giãn theo cỡ lòng bàn tay — xem holdDistEff)
+  HOLD_STABLE_MS: 250,    // chụm ổn định bấy nhiêu ms thì CẦM
+  GRAB_RADIUS: 0.85,      // điểm giữa 2 tay phải gần bóng trong bán kính này (m)
   REQUIRE_PALM_UP: false, // lòng bàn tay ngửa chỉ là gợi ý, KHÔNG chặn cầm bóng
   PALM_UP_MIN: 0.30,      // ngưỡng "ngửa" của lòng bàn tay (0..1)
   PALM_UP_SIGN: 1,        // đổi -1 nếu ngửa mà không nhận
   RELEASE_SPEED: 2.8,     // vận tốc tay tối thiểu (m/s) để NÉM
-  SEP_MULT: 1.7,          // tách tay quá HOLD_DIST*hệ số này = buông
+  SEP_MULT: 1.5,          // tách tay quá ngưỡng cầm*hệ số này = buông
   THROW_SCALE: 2.3,       // vận tốc bóng = vận tốc tay * hệ số (rổ xa hơn nên tăng lực)
   MAX_BALL_SPEED: 19,
   AIM_ASSIST: 0.20,       // tỉ lệ bẻ hướng về tâm rổ khi ném
@@ -125,7 +126,8 @@ const CONFIG = {
 };
 
 /* ----- Hằng số sân (mét, đúng tỉ lệ thật) ----- */
-const BALL_R = 0.12;
+const BALL_R = 0.15;   // bóng TO hơn cho dễ nhìn/cầm; kích thước KHÔNG đổi khi bay —
+                       // bay tới rổ nhìn nhỏ lại chỉ do xa gần (phối cảnh thật)
 const RIM_Y = 3.05;                 // chiều cao vành rổ thật
 const RIM_R = 0.27;                 // vành phóng to (đường kính 54 cm) — xa mà vẫn rõ, dễ vào
 const BOARD_W = 2.30, BOARD_H = 1.35, BOARD_Y = 3.58, BOARD_Z = -5.10; // bảng to, lùi xa hơn
@@ -262,13 +264,13 @@ function crowdTexture() {
 {
   const standMat = new THREE.MeshStandardMaterial({ map: crowdTexture(), roughness: 1 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a2440, roughness: 1 });
-  function stand(w, h, d, x, y, z, ry) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), standMat);
+  function stand(w, h, d, x, y, z, ry, mat) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || standMat);
     m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
     const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d + 0.4), darkMat);
     base.position.set(x, 0.25, z); base.rotation.y = ry; scene.add(base);
   }
-  stand(17, 3.4, 1.2, 0, 2.4, -11.0, 0);           // sau lưng bảng rổ (lùi sâu — phòng rộng hơn)
+  stand(17, 3.4, 1.2, 0, 2.4, -11.0, 0, darkMat);  // sau rổ: khán đài TRỐNG (khán giả chỉ ngồi hai bên)
   stand(17, 3.4, 1.2, 0, 2.4, 9.2, 0);             // sau lưng người chơi
   stand(1.2, 3.4, 20, -8.6, 2.4, 0, 0);            // hai bên
   stand(1.2, 3.4, 20, 8.6, 2.4, 0, 0);
@@ -311,17 +313,20 @@ const crowdSeats = [];
     const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 0.55), stepMat);
     s.position.set(x, y - 0.25, z); s.rotation.y = ry; scene.add(s);
   }
-  // Khán đài sau rổ: 2 hàng × 8 người
-  for (let r = 0; r < 2; r++) {
-    const y = 0.55 + r * 0.92, z = -9.85 - r * 0.42;
-    stepRow(16.4, 0, y, z + 0.18, 0);
-    for (let i = 0; i < 8; i++) crowdSeats.push({ x: -6.1 + i * 1.75 + (r % 2) * 0.4, y, z, ry: 0 });
-  }
-  // Hai khán đài bên: 2 người mỗi bên
+  // Khán giả CHỈ ngồi hai khán đài BÊN (theo ý thầy: không ngồi trước rổ).
+  // Mỗi bên 2 hàng ghế, chừa vài chỗ trống ngẫu nhiên cho tự nhiên.
+  const ROWS = [{ dx: 7.20, y: 0.55 }, { dx: 7.95, y: 1.38 }];
   for (const side of [-1, 1]) {
-    const y = 0.55, x = side * 7.45;
-    stepRow(15, x + side * 0.18, y, 0, Math.PI / 2);
-    for (const z of [-3.1, 3.1]) crowdSeats.push({ x, y, z, ry: side < 0 ? Math.PI / 2 : -Math.PI / 2 });
+    ROWS.forEach((row, r) => {
+      stepRow(15.5, side * (row.dx + 0.30), row.y, 0, Math.PI / 2);
+      for (let i = 0; i < 8; i++) {
+        if ((i * 7 + r * 3 + (side > 0 ? 5 : 0)) % 4 === 3) continue;  // chỗ trống
+        crowdSeats.push({
+          x: side * row.dx, y: row.y, z: -6.8 + i * 1.95 + (r % 2) * 0.5,
+          ry: side < 0 ? Math.PI / 2 : -Math.PI / 2,
+        });
+      }
+    });
   }
 }
 const crowd = createCrowd(crowdSeats);
@@ -522,6 +527,7 @@ function poseHand(H) {
   }
   // Lòng bàn tay: tâm + định hướng từ gốc ngón trỏ / út / cổ tay
   H.center.copy(P[0]).add(P[5]).add(P[9]).add(P[17]).multiplyScalar(0.25);
+  H.palmLen = P[0].distanceTo(P[9]);   // cỡ lòng bàn tay trong thế giới 3D (đo xa/gần)
   H.palm.position.copy(H.center);
   _v1.subVectors(P[17], P[5]).normalize();                 // trục ngang lòng tay
   _v2.subVectors(P[9], P[0]).normalize();                  // trục dọc lòng tay
@@ -928,22 +934,29 @@ function updateHandsLogic(now) {
     } else if (G.state === 'IDLE' && !G.over) {
       showMsg('🖐️ Giơ CẢ HAI tay vào khung hình', 'Để hai bàn tay ôm lấy quả bóng…', 0);
     }
-    G.holdSince = 0;
+    G.holdSince = 0; G.holdLastOk = 0;
     return;
   }
   midPoint.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
   const sep = hands3d[0].center.distanceTo(hands3d[1].center);
+  // Ngưỡng cầm CO GIÃN theo cỡ lòng bàn tay: ngồi xa camera thì bàn tay ảo
+  // nhỏ lại nên khoảng cách hai tay cũng nhỏ theo — ôm bóng quanh lòng tay
+  // là một TỈ LỆ, không phải một con số cố định. (Ngưỡng cố định 0,32 m cũ
+  // là lý do tay ôm đúng bóng mà game không nhận cầm.)
+  const palmAvg = ((hands3d[0].palmLen || 0.5) + (hands3d[1].palmLen || 0.5)) / 2;
+  const holdDist = THREE.MathUtils.clamp(palmAvg * 1.55, 0.50, 0.95);
   G.hist.push({ p: midPoint.clone(), t: now });
   while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
   const palmOk = !CONFIG.REQUIRE_PALM_UP ||
     (hands3d[0].palmUp > CONFIG.PALM_UP_MIN && hands3d[1].palmUp > CONFIG.PALM_UP_MIN);
 
   if (G.state === 'IDLE') {
-    // CẦM = hai tay chụm gần nhau VÀ điểm giữa hai tay ở sát quả bóng.
-    // (Bản cũ đòi thêm lòng bàn tay ngửa + tay cách nhau <20cm nên tay đã
-    // chạm bóng mà bóng vẫn không theo — đã bỏ cổng ngửa tay, nới khoảng.)
+    // CẦM = hai tay chụm quanh bóng (theo ngưỡng co giãn ở trên) VÀ điểm
+    // giữa hai tay ở sát quả bóng. Tay rung làm điều kiện chớp tắt thì cho
+    // phép hụt 180 ms không mất tiến trình (ân hạn) — giữ yên là cầm được.
     const nearBall = midPoint.distanceTo(ball.position) < CONFIG.GRAB_RADIUS;
-    if (sep < CONFIG.HOLD_DIST && nearBall) {
+    if (sep < holdDist && nearBall) {
+      G.holdLastOk = now;
       if (!G.holdSince) { G.holdSince = now; showMsg('✊ Sắp cầm được…', 'Giữ yên hai tay quanh bóng một nhịp…', 0); }
       else if (now - G.holdSince >= CONFIG.HOLD_STABLE_MS) {
         G.state = 'HOLD';
@@ -952,13 +965,16 @@ function updateHandsLogic(now) {
         showMsg('✊ ĐÃ CẦM BÓNG!', 'Như vận động viên: NHÚN xuống lấy đà → ĐẨY hai tay lên → THẢ TAY ở điểm cao nhất!', 0);
         beep(660, 0.07, 0.08);
       }
-    } else {
+    } else if (!G.holdSince || now - (G.holdLastOk || 0) > 180) {
       G.holdSince = 0;
-      if (sep >= CONFIG.HOLD_DIST) showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai tay áp sát nhau ngay dưới quả bóng…', 0);
+      if (sep >= holdDist) showMsg('🖐️ Chụm hai tay ôm lấy bóng', 'Hai tay áp sát nhau ngay dưới quả bóng…', 0);
       else showMsg('🏀 Dịch hai tay lại gần quả bóng', 'Tay đã chụm rồi — đưa tay tới chỗ bóng đang chờ nhé.', 0);
     }
   } else if (G.state === 'HOLD') {
-    ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0)), 0.65);
+    // Bóng nằm giữa hai tay nhưng LỆCH VỀ PHÍA CAMERA 0,30 m: kích thước
+    // bóng không đổi, chỉ nhờ phối cảnh gần—xa mà bóng trông TO khi cầm
+    // trên tay và nhỏ dần khi bay tới rổ (đúng ý thầy dặn).
+    ball.position.lerp(_v1.copy(midPoint).add(_v2.set(0, 0.03, 0.30)), 0.65);
     const v = handVelocity(), speed = v.length();
     // 1) NHÚN LẤY ĐÀ: hai tay đưa bóng hạ xuống rõ rệt so với lúc mới cầm
     if (midPoint.y < G.dipMinY) G.dipMinY = midPoint.y;
@@ -979,7 +995,7 @@ function updateHandsLogic(now) {
     // 4) Hất mạnh trực tiếp (dự phòng) hoặc tách tay
     else if (speed > CONFIG.RELEASE_SPEED && (v.y > 0.35 || v.z < -0.55)) {
       throwBall(v.multiplyScalar(CONFIG.THROW_SCALE), G.dipped);
-    } else if (sep > CONFIG.HOLD_DIST * CONFIG.SEP_MULT) {
+    } else if (sep > holdDist * CONFIG.SEP_MULT) {
       if (speed > 1.6) throwBall(v.multiplyScalar(CONFIG.THROW_SCALE));
       else {   // buông tay nhẹ = rơi bóng, mất lượt
         G.state = 'FLY'; G.flightT = 0; G.scored = false;
@@ -1014,8 +1030,15 @@ function animate() {
     G.hist.push({ p: ball.position.clone(), t: now });
     while (G.hist.length && now - G.hist[0].t > 220) G.hist.shift();
   }
-  if (G.state === 'IDLE') {   // bóng chờ: lơ lửng nhẹ
-    ball.position.set(SPAWN.x, SPAWN.y + Math.sin(t * 2.1) * 0.035, SPAWN.z);
+  if (G.state === 'IDLE') {   // bóng chờ: lơ lửng nhẹ; hai tay tiến lại gần
+    // thì bóng TỰ LẠI GẦN TAY (nam châm nhẹ) và nhích về phía camera cho
+    // trông to — người chơi thấy bóng "đáp lại" tay mình, dễ cầm hơn hẳn.
+    let tx = SPAWN.x, ty = SPAWN.y + Math.sin(t * 2.1) * 0.035, tz = SPAWN.z;
+    if (G.mode !== 'mouse' && hands3d[0].seen && hands3d[1].seen) {
+      _v1.copy(hands3d[0].center).add(hands3d[1].center).multiplyScalar(0.5);
+      if (_v1.distanceTo(ball.position) < 1.25) { tx = _v1.x; ty = _v1.y + 0.04; tz = _v1.z + 0.30; }
+    }
+    ball.position.lerp(_v2.set(tx, ty, tz), 0.18);
     ball.rotation.y += dt * 0.6;
   }
   if (G.state === 'FLY') ball.rotation.x += dt * G.spin; // hình ảnh xoáy khớp đúng độ xoáy vật lý
