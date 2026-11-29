@@ -1228,7 +1228,8 @@ let dbgOn = new URLSearchParams(location.search).has('debug');
 addEventListener('keydown', e => { if (e.key === 'd' || e.key === 'D') { dbgOn = !dbgOn; debugEl.style.display = dbgOn ? 'block' : 'none'; } });
 let fpsCount = 0, fpsT = 0, fps = 0;
 /* Trạng thái camera truyền hình */
-let camTrack = 0;
+let camShot = 'base';
+const _camPos = new THREE.Vector3();
 const camLook = new THREE.Vector3(0, 2.35, BOARD_Z);
 const _camAim = new THREE.Vector3();
 
@@ -1264,27 +1265,46 @@ function animate() {
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0 && G.state !== 'IDLE' && G.state !== 'HOLD') showMsg('', ''); }
   updateNet(dt);
   updateCrowd(dt, t);
-  /* Camera kiểu TRUYỀN HÌNH trực tiếp:
-     - Bình thường: góc người chơi, khẽ "thở" như người thật cầm máy.
-     - Bóng đang bay: lia máy bám theo bóng, đẩy máy tới + zoom dần về rổ.
-     - Vào rổ: zoom dồn thêm một nhịp (punch) rồi nhả về góc thường. */
+  /* Camera TRUYỀN HÌNH 4 GÓC QUAY (theo yêu cầu của thầy):
+     - GÓC THƯỜNG: sau lưng người chơi, máy khẽ "thở" như người cầm.
+     - GÓC GẦN — khi đang CẦM bóng: máy tiến sát tay + bóng, zoom nhẹ,
+       thấy rõ khoảnh khắc ôm bóng và nhún lấy đà.
+     - GÓC XA TOÀN CẢNH — bóng vừa rời tay: máy lùi ra, lên cao, mở góc
+       rộng, thấy trọn quỹ đạo bay.
+     - GÓC CẬN RỔ — bóng tới gần rổ: máy đặt bên hông rổ zoom vào vành,
+       thấy cận cảnh bóng chạm vành, chui lưới.
+     Mọi chuyển góc đều nội suy mềm, không cắt giật. */
   const flying = (G.state === 'FLY');
-  camTrack += ((flying ? 1 : 0) - camTrack) * Math.min(1, dt * (flying ? 3.4 : 1.8));
+  const distRim = ball.position.distanceTo(RIM);
+  let shot = 'base', shotFov = 62;
+  if (G.state === 'HOLD') shot = 'close';
+  else if (flying) shot = (camShot === 'rim' ? distRim < 3.1 : distRim < 2.3) ? 'rim' : 'wide';
+  camShot = shot;
+  if (shot === 'close') {
+    _camPos.set(ball.position.x * 0.45, 1.52, 2.55);
+    _camAim.copy(ball.position); _camAim.y += 0.04;
+    shotFov = 55;
+  } else if (shot === 'wide') {
+    _camPos.set(ball.position.x * 0.22, 2.75, 5.45);
+    _camAim.copy(ball.position);
+    shotFov = 69;
+  } else if (shot === 'rim') {
+    _camPos.set(2.75, 3.35, -1.85);
+    _camAim.copy(RIM).multiplyScalar(0.62).addScaledVector(ball.position, 0.38);
+    shotFov = 50;
+  } else {
+    _camPos.set(CAM_POS.x + Math.sin(t * 0.6) * 0.012, CAM_POS.y + Math.sin(t * 0.83) * 0.010, CAM_POS.z);
+    _camAim.set(0, 2.35, BOARD_Z);
+    shotFov = 62;
+  }
   const punch = Math.max(0, crowd.energy - 0.25) * 5;
-  const targetFov = 62 - 11 * camTrack - punch;
+  const targetFov = shotFov - punch;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
   }
-  camera.position.set(
-    CAM_POS.x + Math.sin(t * 0.6) * 0.012 + ball.position.x * 0.16 * camTrack,
-    CAM_POS.y + Math.sin(t * 0.83) * 0.010 + 0.07 * camTrack,
-    CAM_POS.z - 0.38 * camTrack);
-  _camAim.set(0, 2.35, BOARD_Z);
-  if (camTrack > 0.01) {
-    _camAim.lerpVectors(_camAim, _v1.copy(ball.position).multiplyScalar(0.62).addScaledVector(RIM, 0.38), camTrack);
-  }
-  camLook.lerp(_camAim, 1 - Math.exp(-dt * (flying ? 7 : 3.5)));
+  camera.position.lerp(_camPos, 1 - Math.exp(-dt * (shot === 'rim' ? 4.2 : 3.0)));
+  camLook.lerp(_camAim, 1 - Math.exp(-dt * (shot === 'base' ? 3.5 : 6.5)));
   camera.lookAt(camLook);
 
   fpsCount++; fpsT += dt;
