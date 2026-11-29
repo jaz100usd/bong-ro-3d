@@ -1290,6 +1290,17 @@ function countFingers(lm) {
 function updateSelection(now) {
   if (G.state !== 'SELECT' && G.state !== 'IDLE') return;
   if (!lastLm || !lastLm.length || now - lastLmAt > 300) { G.selCount = 0; G.selSince = 0; return; }
+  // v21: CHI dem ngon khi thay DUNG MOT ban tay. Hai ban tay cung luc la dong tac CAM BONG,
+  // khong phai lenh chon vi tri — tay cam bong xoe 5 ngon tung bi dem nham thanh "vi tri 5".
+  // Thay 2 tay thi xoa bo dem ngay (ke ca khi MediaPipe nhap nhay roi 1 tay, dem lai tu dau).
+  if (lastLm.length !== 1) {
+    G.selCount = 0; G.selSince = 0;
+    if (G.state === 'SELECT' && now - (G.selMsgAt || 0) > 200) {
+      G.selMsgAt = now;
+      showMsg('✋ Đang thấy 2 bàn tay — chỉ giơ MỘT bàn tay để chọn vị trí', 'Hạ bàn tay còn lại xuống, giữ số ngón yên một nhịp', 0);
+    }
+    return;
+  }
   const c = countFingers(lastLm[0]);
   if (c !== G.selCount) { G.selCount = c; G.selSince = now; }
   if (G.state === 'SELECT' && now - (G.selMsgAt || 0) > 200) {
