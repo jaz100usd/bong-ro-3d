@@ -76,6 +76,7 @@
     </div>
     <button class="gbtn big" id="btnStartCam">📷 Bắt đầu — Dùng camera</button>
     <div class="note">Chế độ camera: hình ảnh chỉ xử lý ngay trên máy của bạn để nhận diện bàn tay, không gửi đi đâu.</div>
+    <div class="note" style="margin-top:6px; opacity:.65">Âm thanh khán giả: bản thu thật từ freesound.org (CC0 / CC BY — RHumphries).</div>
   </div>
 </div>
 
@@ -92,6 +93,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCrowd } from './khan-gia.mjs';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /* =====================================================================
    BÓNG RỔ KHÔNG CHẠM 3D — sân 3D góc nhìn thứ nhất, 2 bàn tay ảo
@@ -240,6 +242,7 @@ floor.position.set(0, 0, -0.5);
 floor.receiveShadow = true;
 scene.add(floor);
 
+const envGroup = new THREE.Group(); scene.add(envGroup);   // gom moi truong dung bang ma — an di khi san Blender nap xong
 /* ============================ KHÁN ĐÀI + ĐÈN + BẢNG ĐIỂM ============================ */
 function crowdTexture() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
@@ -265,9 +268,9 @@ function crowdTexture() {
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a2440, roughness: 1 });
   function stand(w, h, d, x, y, z, ry, mat) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || standMat);
-    m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+    m.position.set(x, y, z); m.rotation.y = ry; envGroup.add(m);
     const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d + 0.4), darkMat);
-    base.position.set(x, 0.25, z); base.rotation.y = ry; scene.add(base);
+    base.position.set(x, 0.25, z); base.rotation.y = ry; envGroup.add(base);
   }
   stand(17, 3.4, 1.2, 0, 2.4, -11.0, 0, darkMat);  // sau rổ: khán đài TRỐNG (khán giả chỉ ngồi hai bên)
   stand(17, 3.4, 1.2, 0, 2.4, 9.2, 0);             // sau lưng người chơi
@@ -277,27 +280,27 @@ function crowdTexture() {
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, emissive: 0xfff2cc, emissiveIntensity: 1.5 });
   [[-3.8, 4.45, -10.8], [3.8, 4.45, -10.8], [-8.35, 4.55, 0], [8.35, 4.55, 0]].forEach(([x, y, z]) => {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.16), lampMat);
-    lamp.position.set(x, y, z); lamp.lookAt(0, 0.8, -1); scene.add(lamp);
+    lamp.position.set(x, y, z); lamp.lookAt(0, 0.8, -1); envGroup.add(lamp);
   });
   // Trần nhà + dầm + dãy đèn dài: khép kín căn phòng, mắt đọc được chiều sâu
   const ceilMat = new THREE.MeshStandardMaterial({ color: 0x0a1020, roughness: 1 });
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 30), ceilMat);
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 8.6, -1); scene.add(ceil);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 8.6, -1); envGroup.add(ceil);
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x16203a, roughness: 1 });
   [-9, -4.5, 0, 4.5].forEach(z => {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(19, 0.28, 0.35), beamMat);
-    beam.position.set(0, 8.35, z); scene.add(beam);
+    beam.position.set(0, 8.35, z); envGroup.add(beam);
   });
   const stripMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, emissive: 0xfff3d0, emissiveIntensity: 1.8 });
   [-6.5, -2, 2.5].forEach(z => {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(7, 0.07, 0.55), stripMat);
-    strip.position.set(0, 8.18, z); scene.add(strip);
+    strip.position.set(0, 8.18, z); envGroup.add(strip);
   });
   // Dải đèn đứng hai bên tường — các vạch sáng lùi dần tạo cảm giác xa gần
   const sideStripMat = new THREE.MeshStandardMaterial({ color: 0x1c2f52, emissive: 0x6fb7ff, emissiveIntensity: 1.1 });
   for (const sx2 of [-1, 1]) [-8, -4, 0, 4].forEach(z => {
     const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 2.4), sideStripMat);
-    s.position.set(sx2 * 9.25, 4.7, z); scene.add(s);
+    s.position.set(sx2 * 9.25, 4.7, z); envGroup.add(s);
   });
 }
 /* ================= KHÁN GIẢ 3D — NHÂN VẬT THẬT (thư viện dùng chung) ====
@@ -310,7 +313,7 @@ const crowdSeats = [];
   const stepMat = new THREE.MeshStandardMaterial({ color: 0x232f4d, roughness: 1 });
   function stepRow(w, x, y, z, ry) {
     const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 0.55), stepMat);
-    s.position.set(x, y - 0.25, z); s.rotation.y = ry; scene.add(s);
+    s.position.set(x, y - 0.25, z); s.rotation.y = ry; envGroup.add(s);
   }
   // Khán giả CHỈ ngồi hai khán đài BÊN (theo ý thầy: không ngồi trước rổ).
   // Mỗi bên 2 hàng ghế, chừa vài chỗ trống ngẫu nhiên cho tự nhiên.
@@ -328,7 +331,7 @@ const crowdSeats = [];
     });
   }
 }
-const crowd = createCrowd(crowdSeats);
+let crowd = createCrowd(crowdSeats);
 scene.add(crowd.group);
 function updateCrowd(dt, t) { crowd.update(dt, t); }
 
@@ -337,6 +340,7 @@ const boardCanvas = document.createElement('canvas');
 boardCanvas.width = 1024; boardCanvas.height = 320;
 const boardTex = new THREE.CanvasTexture(boardCanvas);
 boardTex.colorSpace = THREE.SRGBColorSpace;
+let sbMesh, sbBackMesh;
 function drawScoreboard() {
   const g = boardCanvas.getContext('2d');
   g.fillStyle = '#050a18'; g.fillRect(0, 0, 1024, 320);
@@ -351,14 +355,14 @@ function drawScoreboard() {
   boardTex.needsUpdate = true;
 }
 {
-  const sb = new THREE.Mesh(
+  sbMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(4.2, 1.31),
     new THREE.MeshBasicMaterial({ map: boardTex })
   );
-  sb.position.set(0, 6.6, -10.4); scene.add(sb);
-  const sbBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.45, 0.18),
+  sbMesh.position.set(0, 6.6, -10.4); scene.add(sbMesh);
+  sbBackMesh = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.45, 0.18),
     new THREE.MeshStandardMaterial({ color: 0x141c30, roughness: 0.8 }));
-  sbBack.position.set(0, 6.6, -10.52); scene.add(sbBack);
+  sbBackMesh.position.set(0, 6.6, -10.52); scene.add(sbBackMesh);
 }
 
 /* ============================ BẢNG RỔ + VÀNH + LƯỚI ============================ */
@@ -482,6 +486,100 @@ function updateNet(dt) {
     }
     netGeos[k].attributes.position.needsUpdate = true;
   }
+}
+
+/* ================= SÂN + KHÁN GIẢ BLENDER (v13) =================
+   Sân và khán giả dựng bằng Blender (san-bong-ro.glb + nhan-vat/*.glb),
+   số đo khớp vật lý của game. Nạp được thì thay bản dựng bằng mã; lỗi
+   mạng/file thì giữ nguyên bản mã (đường dự phòng cho ngày hội). */
+const glbLoader = new GLTFLoader();
+function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const buckets = new Map();
+  root.traverse(o => {
+    if (o.isMesh) {
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      const k = o.material.uuid;
+      if (!buckets.has(k)) buckets.set(k, { m: o.material, gs: [] });
+      buckets.get(k).gs.push(g);
+    }
+  });
+  const grp = new THREE.Group();
+  for (const { m, gs } of buckets.values()) {
+    try {
+      const mesh = new THREE.Mesh(mergeGeometries(gs), m);
+      mesh.frustumCulled = false;
+      grp.add(mesh);
+    } catch (e) { /* bo qua vat lieu khong hop nhat duoc */ }
+  }
+  return grp;
+}
+glbLoader.load('san-bong-ro.glb', (gltf) => {
+  try {
+    const del = [];
+    gltf.scene.traverse(o => {
+      if (o.isMesh && (o.name === 'net' || o.name === 'netRing')) {
+        const pv = new THREE.Vector3(); o.getWorldPosition(pv);
+        if (pv.z < 0) del.push(o);   // luoi ro chinh: game co luoi dong rieng; giu luoi ro xa
+      }
+    });
+    del.forEach(o => { if (o.parent) o.parent.remove(o); });
+    const arena = mergeByMaterial(gltf.scene);
+    arena.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+    scene.add(arena);
+    floor.visible = false;
+    envGroup.visible = false;
+    boardGroup.visible = false;
+    if (sbMesh) { sbMesh.position.set(0, 5.5, -8.37); sbMesh.scale.set(2.45 / 4.2, 0.92 / 1.31, 1); }
+    if (sbBackMesh) sbBackMesh.visible = false;
+  } catch (e) { /* giu ban ma */ }
+}, undefined, () => { /* khong co file san — giu ban ma */ });
+
+{ // khan gia Blender: 4 mau x (ngoi / ngoi co vu), hop nhat theo vat lieu cho nhe may
+  const VARIANTS = ['anh-denim', 'chi-polo', 'chi-bob', 'anh-somi'];
+  const loads = [];
+  for (const v of VARIANTS) for (const pz of ['ngoi', 'ngoi-covu'])
+    loads.push(new Promise(res => glbLoader.load('nhan-vat/' + v + '-' + pz + '.glb', g => res({ v, pz, g }), undefined, () => res(null))));
+  Promise.all(loads).then(results => {
+    try {
+      const tpl = {};
+      for (const r of results) if (r) tpl[r.v + '-' + r.pz] = mergeByMaterial(r.g.scene);
+      if (Object.keys(tpl).length < 4) return;
+      const group = new THREE.Group();
+      const seats = [];
+      let idx = 0;
+      for (const side of [-1, 1]) {
+        [{ dx: 8.05, y: 0.48 }, { dx: 8.85, y: 0.98 }].forEach((row, r2) => {
+          [-6.6, -4.5, -2.4, -0.3, 1.8, 3.9, 6.0].forEach((by, i) => {
+            if ((i + r2 + (side > 0 ? 1 : 0)) % 4 === 3) return;
+            const cheer = (i + r2) % 3 === 0;
+            const v = VARIANTS[idx % 4]; idx++;
+            const src = tpl[v + (cheer ? '-ngoi-covu' : '-ngoi')];
+            if (!src) return;
+            const m = src.clone();
+            m.position.set(side * row.dx, row.y, -by);
+            m.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+            group.add(m);
+            seats.push({ m, baseY: row.y, phase: Math.random() * 6.28, cheer });
+          });
+        });
+      }
+      const glbCrowd = {
+        group, energy: 0.25,
+        update(dt, t) {
+          this.energy = Math.max(0.25, this.energy - dt * 0.4);
+          const amp = 0.015 + this.energy * 0.085;
+          for (const s of seats) {
+            s.m.position.y = s.baseY + Math.abs(Math.sin(t * (2.1 + this.energy * 2.5) + s.phase)) * amp * (s.cheer ? 1.35 : 1);
+            s.m.rotation.z = Math.sin(t * 1.7 + s.phase) * 0.02 * (0.5 + this.energy);
+          }
+        }
+      };
+      crowd.group.visible = false;
+      crowd = glbCrowd;
+      scene.add(group);
+    } catch (e) { /* giu khan gia cu */ }
+  });
 }
 
 /* ============================ QUẢ BÓNG ============================ */
@@ -749,55 +847,75 @@ const sfx = {
   }
 };
 
-/* Âm thanh khán giả: tiếng ồn nâu qua lọc thông thấp (rì rào cổ vũ),
-   vào rổ thì dâng trào + mở dải tần — tổng hợp bằng WebAudio, không cần file. */
+/* Âm thanh khán giả THU THẬT (v13): nền rì rào đám đông thật (freesound
+   360703 — CC0) + tiếng vỗ tay ăn mừng (freesound, RHumphries — CC BY).
+   Nạp file lỗi thì lùi về tiếng rì rào tổng hợp như bản cũ. */
 const crowdAudio = {
-  ctx: null, gain: null, filter: null,
+  ctx: null, ambGain: null, ambBuf: null, cheerBuf: null, synth: null, _ambStarted: false,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     try {
       const C = AC();
       if (!C) return;
       this.ctx = C;
-      const len = 2 * C.sampleRate;
-      const buf = C.createBuffer(1, len, C.sampleRate);
-      const d = buf.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
-      const src = C.createBufferSource(); src.buffer = buf; src.loop = true;
-      this.filter = C.createBiquadFilter(); this.filter.type = 'lowpass'; this.filter.frequency.value = 700;
-      this.gain = C.createGain(); this.gain.gain.value = 0.10;
-      src.connect(this.filter); this.filter.connect(this.gain); this.gain.connect(C.destination);
-      src.start();
-      // Lớp "TIẾNG NGƯỜI" ồn ào: nhiễu qua dải tần giọng nói, âm lượng nhấp
-      // nhô ngẫu nhiên như đám đông đang trò chuyện — bản cũ chỉ có tiếng
-      // rì rào trầm nên nghe như tiếng gió/biển chứ không giống khán giả.
-      const bSrc = C.createBufferSource(); bSrc.buffer = buf; bSrc.loop = true; bSrc.playbackRate.value = 0.7;
-      const bFil = C.createBiquadFilter(); bFil.type = 'bandpass'; bFil.frequency.value = 800; bFil.Q.value = 0.5;
-      this.babble = C.createGain(); this.babble.gain.value = 0.035;
-      bSrc.connect(bFil); bFil.connect(this.babble); this.babble.connect(C.destination);
-      bSrc.start();
-      this._bab = setInterval(() => {
-        if (this.babble) this.babble.gain.setTargetAtTime(0.02 + Math.random() * 0.035, C.currentTime, 0.09);
-      }, 110);
-      const lfo = C.createOscillator(); lfo.frequency.value = 0.13;
-      const lfoG = C.createGain(); lfoG.gain.value = 0.03;
-      lfo.connect(lfoG); lfoG.connect(this.gain.gain); lfo.start();
+      this.ambGain = C.createGain(); this.ambGain.gain.value = 0.0;
+      this.ambGain.connect(C.destination);
+      const load = (url, key) => fetch(url).then(r => r.arrayBuffer()).then(ab => C.decodeAudioData(ab)).then(buf => {
+        this[key] = buf;
+        if (key === 'ambBuf' && !this._ambStarted) { this._ambStarted = true; this._startAmb(); }
+      }).catch(() => {});
+      load('crowd-amb.mp3', 'ambBuf');
+      load('crowd-cheer.mp3', 'cheerBuf');
+      setTimeout(() => { if (!this.ambBuf) this._startSynth(); }, 2500);
     } catch (e) { /* không âm thanh cũng không sao */ }
+  },
+  _startAmb() {
+    const C = this.ctx; if (!C || !this.ambBuf) return;
+    if (this.synth) { try { this.synth.gain.gain.setTargetAtTime(0, C.currentTime, 0.4); } catch (e) {} }
+    const src = C.createBufferSource(); src.buffer = this.ambBuf; src.loop = true;
+    src.connect(this.ambGain); src.start();
+    this.ambGain.gain.setTargetAtTime(0.32, C.currentTime, 1.2);
+  },
+  _startSynth() {
+    if (this.synth || !this.ctx) return;
+    const C = this.ctx;
+    const len = 2 * C.sampleRate;
+    const buf = C.createBuffer(1, len, C.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+    const src = C.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+    const g = C.createGain(); g.gain.value = 0.10;
+    src.connect(f); f.connect(g); g.connect(C.destination); src.start();
+    this.synth = { gain: g, filter: f };
   },
   cheer() {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
     const C = this.ctx, t = C.currentTime;
-    this.gain.gain.cancelScheduledValues(t);
-    this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.10), t);
-    this.gain.gain.linearRampToValueAtTime(0.34, t + 0.18);
-    this.gain.gain.exponentialRampToValueAtTime(0.10, t + 2.4);
-    this.filter.frequency.cancelScheduledValues(t);
-    this.filter.frequency.setValueAtTime(this.filter.frequency.value, t);
-    this.filter.frequency.linearRampToValueAtTime(1500, t + 0.3);
-    this.filter.frequency.linearRampToValueAtTime(700, t + 2.2);
-    sfx.claps();   // cả sân vỗ tay ăn mừng
+    if (this.cheerBuf) {
+      const src = C.createBufferSource(); src.buffer = this.cheerBuf;
+      const g = C.createGain(); g.gain.value = 0.85;
+      src.connect(g); g.connect(C.destination); src.start();
+      if (this.ambGain) {
+        this.ambGain.gain.cancelScheduledValues(t);
+        this.ambGain.gain.setValueAtTime(Math.max(this.ambGain.gain.value, 0.32), t);
+        this.ambGain.gain.linearRampToValueAtTime(0.5, t + 0.25);
+        this.ambGain.gain.exponentialRampToValueAtTime(0.32, t + 2.6);
+      }
+    } else if (this.synth) {
+      const g = this.synth.gain, f = this.synth.filter;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(Math.max(g.gain.value, 0.10), t);
+      g.gain.linearRampToValueAtTime(0.34, t + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.10, t + 2.4);
+      f.frequency.cancelScheduledValues(t);
+      f.frequency.setValueAtTime(f.frequency.value, t);
+      f.frequency.linearRampToValueAtTime(1500, t + 0.3);
+      f.frequency.linearRampToValueAtTime(700, t + 2.2);
+    }
+    sfx.claps();
   }
 };
 
