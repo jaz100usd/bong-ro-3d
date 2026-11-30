@@ -799,6 +799,7 @@ const G = {
   spin: 0,                  // xoáy ngược của bóng (rad/s) — quyết định độ "mềm" khi chạm
   hist: [],                 // lịch sử điểm giữa 2 tay {p, t}
   prevAbove: false, scored: false,
+  touchedRim: false, touchedBoard: false,   // v25: theo dõi cú ném có chạm vành/bảng không — để phân biệt swish sạch
   mode: 'none',             // none | cam (CHỈ chơi bằng tay ảo qua camera — thầy chốt bỏ hẳn chế độ chuột)
   over: false,
   // v20: chon vi tri nem bang ngon tay (1-5 ngon = vi tri 1-5), chon truoc moi duoc cam bong
@@ -1020,6 +1021,7 @@ function newBall() {
   ball.position.copy(G.spawnPos);
   G.vel.set(0, 0, 0); G.spin = 0;
   G.state = (G.posIndex == null) ? 'SELECT' : 'IDLE'; G.scored = false; G.flightT = 0; G.stillT = 0;
+  G.touchedRim = false; G.touchedBoard = false;
   G.prevAbove = ball.position.y > RIM_Y;
   if (G.shotsLeft <= 0) { endRound(); return; }
   if (G.posIndex == null) showMsg('✋ Chọn vị trí ném trước đã!', 'Giơ MỘT bàn tay trước camera — giơ mấy ngón là chọn vị trí đó (1–5)', 0);
@@ -1085,10 +1087,113 @@ function throwBall(v, form = false) {
   G.vel.copy(_v2).multiplyScalar(target);
   G.spin = 10 + G.vel.length() * 0.6;   // xoay nguoc ~2-3 vong/giay nhu ky thuat nem chuan
   G.state = 'FLY'; G.flightT = 0; G.restT = 0; G.scored = false;
+  G.touchedRim = false; G.touchedBoard = false;   // v25: cú ném mới — chưa chạm gì
   G.prevAbove = ball.position.y > RIM_Y;
   G.shotsLeft--; refreshHud();
   if (form) { showMsg('🌟 NÉM ĐÚNG FORM!', 'Nhún — đẩy — thả tay ở điểm cao nhất. Như vận động viên thật!', 1.1); beep(880, 0.09, 0.09); }
   else { showMsg('🚀 ĐÃ NÉM!', '', 0.7); beep(520, 0.08, 0.08); }
+}
+
+/* ================= GAME FEEL (v25 — công thức thầy dạy 29/11) =================
+   Lớp phản hồi tách khỏi mô phỏng và chạy bằng THỜI GIAN THỰC: hit-stop chỉ
+   làm chậm dt của vật lý (gfTimeScale trong animate), còn rung/ép/hạt hồi
+   phục theo giờ thật — không bao giờ kẹt như bẫy timer bị timeScale bóp
+   nghẹt. 5 cơ chế: Hit Stop + Screen Shake (trauma) + Squash & Stretch +
+   Easing (back-out) + bộ ba hạt / âm thanh swish sạch (ở khối GHI ĐIỂM). */
+const GF = {
+  stopUntil: 0, stopScale: 1,       // hit-stop: hạn chót theo performance.now()
+  trauma: 0, shakeT: 0,             // rung camera: shake = trauma^2, giảm 1,2/giây
+  squash: null,                     // {axis, along, side, t, dur} — trục LOCAL của bóng
+  lastRimStop: 0,                   // chống hit-stop vành liên tiếp khi bóng lắc trên vành
+  bursts: []                        // chùm hạt đang sống {pts, vel, age}
+};
+const _gfDir = new THREE.Vector3(), _gfQ = new THREE.Quaternion();
+
+function gfHitStop(ms, scale = 0.07) {
+  const now = performance.now();
+  if (now < GF.stopUntil) return;              // đang stop: bỏ qua sự kiện mới (1 stop / sự kiện)
+  GF.stopUntil = now + ms; GF.stopScale = scale;
+}
+function gfTimeScale() { return performance.now() < GF.stopUntil ? GF.stopScale : 1; }
+function gfAddTrauma(a) { GF.trauma = Math.min(1, GF.trauma + a); }
+
+/* Ép dẹt / kéo dài bóng theo một trục THẾ GIỚI: đổi trục về hệ local của
+   bóng, lấy trục local trội nhất. Trong lúc ép, animate() đóng băng vòng
+   quay hình ảnh của bóng nên trục ép đứng yên; hết hạn scale về ĐÚNG 1. */
+function gfSquash(worldDir, along, side, dur) {
+  _gfQ.copy(ball.quaternion).invert();
+  _gfDir.copy(worldDir).applyQuaternion(_gfQ);
+  const ax = Math.abs(_gfDir.x), ay = Math.abs(_gfDir.y), az = Math.abs(_gfDir.z);
+  const axis = (ax >= ay && ax >= az) ? 'x' : (ay >= az ? 'y' : 'z');
+  GF.squash = { axis, along, side, t: 0, dur };
+}
+function gfEaseOutBack(u) { const c = 1.70158, w = u - 1; return 1 + (c + 1) * w * w * w + c * w * w; }
+function gfUpdateSquash(rdt) {
+  const s = GF.squash;
+  if (!s) return;
+  s.t += rdt;
+  if (s.t >= s.dur) { ball.scale.set(1, 1, 1); GF.squash = null; return; }   // kết thúc ở ĐÚNG giá trị nghỉ
+  const k = gfEaseOutBack(Math.min(1, s.t / s.dur));
+  const a = s.along + (1 - s.along) * k, b = s.side + (1 - s.side) * k;
+  ball.scale.set(s.axis === 'x' ? a : b, s.axis === 'y' ? a : b, s.axis === 'z' ? a : b);
+}
+
+/* Hạt mừng khi vào rổ: 28 hạt vàng/trắng/cam bùng ở miệng rổ, rơi theo
+   trọng lực nhẹ, mờ dần, tự hủy sau 0,8 s. Chạy giờ thật — bùng NGAY
+   trong lúc hit-stop nên khoảnh khắc ghi điểm vẫn "nổ" tung. */
+const GF_COLORS = [0xffd94d, 0xffffff, 0xff9f2e, 0xffe9a8];
+function gfBurst(origin) {
+  const N = 28;
+  const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = origin.x; pos[i * 3 + 1] = origin.y; pos[i * 3 + 2] = origin.z;
+    const th = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * 1.1;
+    vel[i * 3] = Math.cos(th) * r;
+    vel[i * 3 + 1] = 0.8 + Math.random() * 1.6;
+    vel[i * 3 + 2] = Math.sin(th) * r;
+    c.setHex(GF_COLORS[i % GF_COLORS.length]);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({ size: 0.055, vertexColors: true, transparent: true, opacity: 1, depthWrite: false });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  GF.bursts.push({ pts, vel, age: 0 });
+}
+function gfUpdateBursts(rdt) {
+  for (let i = GF.bursts.length - 1; i >= 0; i--) {
+    const b = GF.bursts[i];
+    b.age += rdt;
+    if (b.age >= 0.8) {
+      scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose();
+      GF.bursts.splice(i, 1); continue;
+    }
+    const p = b.pts.geometry.attributes.position.array;
+    for (let j = 0; j < p.length; j += 3) {
+      b.vel[j + 1] -= 2.6 * rdt;                    // trọng lực nhẹ
+      p[j] += b.vel[j] * rdt; p[j + 1] += b.vel[j + 1] * rdt; p[j + 2] += b.vel[j + 2] * rdt;
+    }
+    b.pts.geometry.attributes.position.needsUpdate = true;
+    b.pts.material.opacity = 1 - b.age / 0.8;
+  }
+}
+
+/* Rung camera: cộng offset vị trí SAU mọi khâu đặt camera (kể cả tour) —
+   thuần hình ảnh, không đụng vật lý. Tổng sin ở các tần không liên quan
+   nhau (không rung ngẫu nhiên từng khung gây nhiễu), biên độ nhỏ vì góc
+   nhìn thứ nhất: trauma 0,25 → giật tối đa ~3 cm, hết trong ~0,2 s. */
+function gfApplyShake(rdt) {
+  if (GF.trauma <= 0) return;
+  GF.trauma = Math.max(0, GF.trauma - 1.2 * rdt);
+  GF.shakeT += rdt * 30;
+  const sh = GF.trauma * GF.trauma, T = GF.shakeT;
+  camera.position.x += 0.45 * sh * Math.sin(T * 1.7);
+  camera.position.y += 0.30 * sh * Math.sin(T * 2.3);
+  camera.position.z += 0.45 * sh * Math.sin(T * 1.3);
 }
 
 /* ============================ VẬT LÝ BÓNG ============================ */
@@ -1132,6 +1237,10 @@ function collideBox(cx, cy, cz, hx, hy, hz, rest, fric, kind) {
   v.y = vn2 * dy + (v.y - vn2 * dy) * fric;
   v.z = vn2 * dz + (v.z - vn2 * dz) * fric;
   G.spin *= 0.85;
+  if (kind === 'board') {   // v25: cú ném đã chạm bảng + ép dẹt bóng theo trục va chạm
+    G.touchedBoard = true;
+    gfSquash(_gfDir.set(dx, dy, dz), 0.82, 1.1, 0.18);
+  }
   const now = performance.now();
   if (kind === 'board' && now - lastBoardSnd > 90 && Math.abs(vn) > 0.7) {
     lastBoardSnd = now; sfx.board(Math.abs(vn));   // tiếng "bốp" đặc của bảng kính
@@ -1171,6 +1280,9 @@ function collideRim() {
   G.spin *= 0.8;
   netState.amp = Math.max(netState.amp, 0.3);
   const now = performance.now();
+  G.touchedRim = true;   // v25: cú ném đã chạm vành — không còn là swish sạch
+  gfSquash(_gfDir.set(dx, dy, dz), 0.82, 1.1, 0.18);   // v25: ép dẹt theo trục va chạm vành
+  if (now - GF.lastRimStop > 150) { GF.lastRimStop = now; gfHitStop(40); }   // v25: khựng nhẹ 40 ms khi đội vành (chống lặp khi bóng lắc trên vành)
   if (now - lastRimSnd > 80 && Math.abs(vn) > 0.7) {
     lastRimSnd = now; sfx.clang(Math.abs(vn));   // tiếng "keng" vang của vành thép
     if (now - lastGasp > 700) { lastGasp = now; sfx.gasp(); }   // khán giả "ồ" lên tiếc nuối
@@ -1232,7 +1344,11 @@ function stepBall(dt) {
       const dx = p.x - RIM.x, dz = p.z - RIM.z;
       if (Math.hypot(dx, dz) < RIM_R - 0.055) {
         G.scored = true; G.score += 2; refreshHud();
-        netState.amp = 1; if (crowd.celebrate) crowd.celebrate(); else crowd.energy = 1; crowdAudio.cheer(); sfx.swish();
+        netState.amp = 1; if (crowd.celebrate) crowd.celebrate(); else crowd.energy = 1; crowdAudio.cheer();
+        // v25 GAME FEEL: khựng 80 ms + giật camera nhẹ (trauma 0,25) + chùm hạt mừng ở miệng rổ.
+        gfHitStop(80); gfAddTrauma(0.25); gfBurst(RIM);
+        // Swish CHỈ khi cú ném SẠCH (không chạm vành/bảng) + bóng kéo dài nhẹ theo chiều rơi qua lưới.
+        if (!G.touchedRim && !G.touchedBoard) { sfx.swish(); gfSquash(_gfDir.copy(v).normalize(), 1.14, 0.93, 0.22); }
         v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
         p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
         showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
@@ -1496,6 +1612,7 @@ let __perfAcc = 0, __perfN = 0; const __perfPRMax = Math.min(devicePixelRatio, 1
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  const gdt = dt * gfTimeScale();   // v25: hit-stop làm chậm thời gian GAME (vật lý/lưới/khán giả); camera + lớp feel vẫn chạy giờ thật (dt)
   const now = performance.now();
   const t = clock.elapsedTime;
   // BO DIEU TIET MUOT (v14): gom 150 khung hinh, cham qua nguong thi ha dan
@@ -1523,15 +1640,15 @@ function animate() {
     ball.position.lerp(_v2.set(tx, ty, tz), 0.18);
     ball.rotation.y += dt * 0.6;
   }
-  if (G.state === 'FLY') ball.rotation.x += dt * G.spin; // hình ảnh xoáy khớp đúng độ xoáy vật lý
-  stepBall(dt);
+  if (G.state === 'FLY' && !GF.squash) ball.rotation.x += gdt * G.spin; // hình ảnh xoáy khớp đúng độ xoáy vật lý (v25: đang ép dẹt thì đóng băng quay để trục ép đứng yên)
+  stepBall(gdt);
   if (G.state === 'WAIT' && !G.over) {
-    G.waitT += dt;
+    G.waitT += gdt;
     if (G.waitT > CONFIG.RESET_DELAY) { if (!G.scored) crowdAudio.miss(); newBall(); }
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0 && G.state !== 'IDLE' && G.state !== 'HOLD') showMsg('', ''); }
-  updateNet(dt);
-  updateCrowd(dt, t);
+  updateNet(gdt);
+  updateCrowd(gdt, t);
   /* Camera TRUYỀN HÌNH 4 GÓC QUAY (theo yêu cầu của thầy):
      - GÓC THƯỜNG: sau lưng người chơi, máy khẽ "thở" như người cầm.
      - GÓC GẦN — khi đang CẦM bóng: máy tiến sát tay + bóng, zoom nhẹ,
@@ -1614,6 +1731,9 @@ function animate() {
     camLook.set(KA.l[0] + (KB.l[0] - KA.l[0]) * u, KA.l[1] + (KB.l[1] - KA.l[1]) * u, KA.l[2] + (KB.l[2] - KA.l[2]) * u);
     camera.lookAt(camLook);
   }
+
+  // v25 GAME FEEL: hồi ép dẹt + hạt + rung camera — lớp hình ảnh, giờ thật
+  gfUpdateSquash(dt); gfUpdateBursts(dt); gfApplyShake(dt);
 
   fpsCount++; fpsT += dt;
   if (fpsT >= 0.5) { fps = Math.round(fpsCount / fpsT); fpsCount = 0; fpsT = 0; }
