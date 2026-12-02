@@ -50,7 +50,7 @@
 <body>
 <div id="scene"></div>
 
-<div class="hud" id="scoreBox">ĐIỂM: 0<small>Mỗi rổ = 2 điểm</small></div>
+<div class="hud" id="scoreBox">ĐIỂM: 0<small>Vào rổ 2–5 điểm tuỳ vị trí</small></div>
 <div class="hud" id="ballsBox">🏀 10<small>số bóng còn lại</small></div>
 <div id="msgWrap">
   <div class="hud" id="msg"></div>
@@ -71,7 +71,7 @@
     <div class="howto">
       🖐️ <b>Chụm hai bàn tay</b> ngửa lên, ôm lấy quả bóng để CẦM bóng.<br>
       🎯 Giữ chắc rồi <b>hất mạnh hai tay lên</b> về phía rổ để NÉM.<br>
-      🏀 Bóng lọt rổ từ trên xuống = <b>2 điểm</b>. Mỗi lượt có <b>10 quả</b>.<br>
+      🏀 Bóng lọt rổ từ trên xuống là có điểm: <b>2 điểm</b> ở hai vị trí góc, <b>3 điểm</b> ở cánh và trung tâm, ném vào từ <b>GIỮA SÂN = 5 điểm</b>. Mỗi lượt có <b>10 quả</b>.<br>
       📍 <b>CHỌN VỊ TRÍ NÉM BẰNG TAY</b> (chọn trước, chốt xong mới cầm bóng được): giơ <b>MỘT bàn tay</b> — <b>1 ngón</b> = vị trí 1 (góc trái), 2 = cánh trái, 3 = trung tâm, 4 = cánh phải, <b>5 ngón</b> = vị trí 5 (góc phải); <b>✊ NẮM ĐẤM</b> (không giơ ngón nào) = vị trí 6 <b>GIỮA SÂN</b> siêu xa. <b>Giữ yên số ngón (hoặc nắm đấm) khoảng 1 giây</b> để game chốt vị trí.<br>
       ✌️ Đưa <b>hai tay</b> lên là để CẦM BÓNG — khi thấy 2 tay, game không đếm ngón tay, nên cứ yên tâm ôm bóng, không lo nhảy vị trí.<br>
       💡 Ngồi cách camera 0,5–1 m, đủ sáng, giơ tay trong khung hình.
@@ -144,13 +144,13 @@ const SPAWN = new THREE.Vector3(0, 1.30, 2.90);                        // bóng 
 const CAM_POS = new THREE.Vector3(0, 1.66, 4.90);
 const camBase = CAM_POS.clone();   // vi tri camera goc thuong — doi theo cho dung nem
 const SPOTS = [
-  { x: -6.4, z: -3.2, name: 'Vị trí 1 — Góc trái' },
-  { x: -4.4, z: 0.6, name: 'Vị trí 2 — Cánh trái' },
-  { x: 0, z: 2.90, name: 'Vị trí 3 — Trung tâm' },
-  { x: 4.4, z: 0.6, name: 'Vị trí 4 — Cánh phải' },
-  { x: 6.4, z: -3.2, name: 'Vị trí 5 — Góc phải' },
-  { x: 0, z: 7.75, name: 'Vị trí 6 — Giữa sân (siêu xa)' }
-];
+  { x: -6.4, z: -3.2, name: 'Vị trí 1 — Góc trái', pts: 2 },
+  { x: -4.4, z: 0.6, name: 'Vị trí 2 — Cánh trái', pts: 3 },
+  { x: 0, z: 2.90, name: 'Vị trí 3 — Trung tâm', pts: 3 },
+  { x: 4.4, z: 0.6, name: 'Vị trí 4 — Cánh phải', pts: 3 },
+  { x: 6.4, z: -3.2, name: 'Vị trí 5 — Góc phải', pts: 2 },
+  { x: 0, z: 7.75, name: 'Vị trí 6 — Giữa sân (siêu xa)', pts: 5 }
+];   // v26: điểm theo vị trí — góc 2 điểm, cánh/trung tâm 3 điểm, giữa sân 5 điểm (thầy chốt 02/12/2026)
 
 /* ============================ RENDERER / SCENE ============================ */
 const renderer = new THREE.WebGLRenderer({ antialias:true });
@@ -645,7 +645,8 @@ const spotMarkers = SPOTS.map((s, i) => {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28), new THREE.MeshBasicMaterial({ color: 0x2b6cb0, transparent: true, opacity: 0.5, depthWrite: false }));
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.02; g.add(disc);
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const cx2 = cv.getContext('2d'); cx2.fillStyle = '#ffffff'; cx2.font = 'bold 84px Arial'; cx2.textAlign = 'center'; cx2.textBaseline = 'middle'; cx2.fillText(String(i + 1), 64, 68);
+  const cx2 = cv.getContext('2d'); cx2.fillStyle = '#ffffff'; cx2.font = 'bold 84px Arial'; cx2.textAlign = 'center'; cx2.textBaseline = 'middle'; cx2.fillText(String(i + 1), 64, 52);
+  cx2.fillStyle = '#ffd34d'; cx2.font = 'bold 38px Arial'; cx2.fillText('+' + s.pts, 64, 108);   // v26: hiện luôn số điểm của vị trí
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
   spr.scale.set(0.62, 0.62, 1); spr.position.y = 0.75; g.add(spr);
   g.position.set(s.x, 0, s.z);
@@ -671,7 +672,7 @@ function applySpot(i, announce) {
   camBase.copy(G.spawnPos).addScaledVector(G.fwd, -2.05); camBase.y = 1.66;
   ball.position.copy(G.spawnPos);
   refreshMarkers();
-  if (announce) showMsg('🎯 ' + s.name, 'Chụm hai tay ôm lấy bóng để ném!', 2.2);
+  if (announce) showMsg('🎯 ' + s.name + ' — vào = ' + s.pts + ' điểm', 'Chụm hai tay ôm lấy bóng để ném!', 2.2);
 }
 
 /* ============================ HAI BÀN TAY ẢO ============================
@@ -1343,15 +1344,19 @@ function stepBall(dt) {
     if (G.prevAbove && !above && v.y < 0 && !G.scored) {
       const dx = p.x - RIM.x, dz = p.z - RIM.z;
       if (Math.hypot(dx, dz) < RIM_R - 0.055) {
-        G.scored = true; G.score += 2; refreshHud();
+        G.scored = true;
+        // v26: ĐIỂM THEO VỊ TRÍ — ném càng xa điểm càng cao (góc 2, cánh/trung tâm 3, giữa sân 5)
+        const pts = (G.posIndex != null && SPOTS[G.posIndex]) ? SPOTS[G.posIndex].pts : 2;
+        G.score += pts; refreshHud();
         netState.amp = 1; if (crowd.celebrate) crowd.celebrate(); else crowd.energy = 1; crowdAudio.cheer();
         // v25 GAME FEEL: khựng 80 ms + giật camera nhẹ (trauma 0,25) + chùm hạt mừng ở miệng rổ.
-        gfHitStop(80); gfAddTrauma(0.25); gfBurst(RIM);
+        gfHitStop(pts >= 5 ? 130 : pts >= 3 ? 100 : 80); gfAddTrauma(pts >= 5 ? 0.4 : pts >= 3 ? 0.3 : 0.25); gfBurst(RIM);
         // Swish CHỈ khi cú ném SẠCH (không chạm vành/bảng) + bóng kéo dài nhẹ theo chiều rơi qua lưới.
         if (!G.touchedRim && !G.touchedBoard) { sfx.swish(); gfSquash(_gfDir.copy(v).normalize(), 1.14, 0.93, 0.22); }
         v.x *= 0.25; v.z *= 0.25;                     // lưới giữ bóng lại
         p.x = RIM.x + dx * 0.4; p.z = RIM.z + dz * 0.4;
-        showMsg('🎉 VÀO RỔ! +2 điểm', G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!', 1.6);
+        showMsg(pts >= 5 ? '🚀 VÀO RỔ TỪ GIỮA SÂN! +5 ĐIỂM' : '🎉 VÀO RỔ! +' + pts + ' điểm',
+                pts >= 5 ? 'SIÊU PHẨM! Cả sân đứng dậy vỗ tay!' : (G.score >= 10 ? 'Tay ném đang lên đồng rồi đó!' : 'Đẹp! Cứ thế phát huy!'), 1.6);
         beep(880, 0.15, 0.14); setTimeout(() => beep(1174, 0.22, 0.12), 110);
       }
     }
@@ -1818,7 +1823,7 @@ refreshHud();
 ball.position.copy(SPAWN);
 animate();
 
-/* Tự kiểm tra khi mở bằng ?test=1: thả bóng thẳng xuống rổ, kỳ vọng +2 điểm */
+/* Tự kiểm tra khi mở bằng ?test=1: thả bóng thẳng xuống rổ (chưa chọn vị trí → tính 2 điểm), kỳ vọng ghi điểm */
 if (new URLSearchParams(location.search).has('test')) {
   G.mode = 'cam'; overlay.style.display = 'none'; resetGame();
   setTimeout(() => {
